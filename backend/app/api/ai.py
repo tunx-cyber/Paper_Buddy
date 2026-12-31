@@ -1,0 +1,76 @@
+"""AI 接口：翻译、分析（非流式 / SSE 流式）。"""
+from __future__ import annotations
+
+import json
+from typing import Iterator
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..db import get_db
+from ..repositories import cache as cache_repo
+from ..schemas import AnalyzeIn, TranslateIn
+from ..services import analyze as analyze_service
+from ..services import llm
+from ..services import translate as translate_service
+from .deps import paper_or_404
+
+router = APIRouter(prefix="/ai", tags=["ai"])
+
+
+@router.post("/translate")
+def ai_translate(body: TranslateIn, db: Session = Depends(get_db)):
+    try:
+        if body.paper_id:
+            paper = paper_or_404(db, body.paper_id)
+            return {"text": translate_service.translate_abstract(db, paper, body.lang), "cached": True}
+        if not body.text:
+            raise HTTPException(400, "需要 paper_id 或 text")
+        return {"text": translate_service.translate_text(body.text, body.lang)}
+    except llm.AIUnavailable as e:
+        raise HTTPException(503, str(e)) from e
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"翻译失败: {e}") from e
+
+
+@router.post("/analyze")
+def ai_analyze(body: AnalyzeIn, db: Session = Depends(get_db)):
+    if body.kind not in analyze_service.KINDS:
+        raise HTTPException(400, "kind 必须为 glance 或 credibility")
+    paper = paper_or_404(db, body.paper_id)
+    cached = cache_repo.get_analysis(db, paper.id, body.kind)
+    if cached:
+        return {"result": cached, "cached": True}
+    try:
+        return {"result": analyze_service.run_analyze(db, paper, body.kind), "cached": False}
+    except llm.AIUnavailable as e:
+        raise HTTPException(503, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"分析失败: {e}") from e
+
+
+def _sse(obj: dict) -> str:
+    return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+
+@router.post("/analyze/stream")
+def ai_analyze_stream(body: AnalyzeIn):
+    """流式分析（SSE）：status / delta / done / error。"""
+    if body.kind not in analyze_service.KINDS:
+        raise HTTPException(400, "kind 必须为 glance 或 credibility")
+    if not settings.ai_ready:
+        raise HTTPException(503, "未配置 LLM_API_KEY 或已关闭 AI_ENABLED")
+
+    def gen() -> Iterator[str]:
+        for event in analyze_service.stream_analyze(body.paper_id, body.kind):
+            yield _sse(event)
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

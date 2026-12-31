@@ -7,7 +7,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from .config import settings
-from .crawlers import arxiv
+from .services import sync as sync_service
 
 log = logging.getLogger("paperbuddy.scheduler")
 
@@ -23,7 +23,7 @@ def start() -> None:
         try:
             hh, mm = t.split(":")
             _scheduler.add_job(
-                arxiv.sync, CronTrigger(hour=int(hh), minute=int(mm)), id=f"sync-{t}",
+                sync_service.sync, CronTrigger(hour=int(hh), minute=int(mm)), id=f"sync-{t}",
                 replace_existing=True, max_instances=1,
             )
             log.info("scheduled sync at %s", t)

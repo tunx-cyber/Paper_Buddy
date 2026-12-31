@@ -23,8 +23,7 @@ async function resetSeen() {
 
 onMounted(async () => {
   await refresh()
-  const r = await fetch('/api/settings')
-  info.value = await r.json()
+  info.value = await api.settings()
 })
 </script>
 

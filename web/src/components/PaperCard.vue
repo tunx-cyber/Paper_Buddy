@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api, type Card, type Folder } from '../api'
-import { renderMarkdown } from '../markdown'
+import { renderMarkdown } from '../lib/markdown'
+import { useAiAnalysis } from '../composables/useAiAnalysis'
+import AiPanel from './AiPanel.vue'
+import FolderMenu from './FolderMenu.vue'
 
 const props = defineProps<{
   card: Card
@@ -18,26 +21,30 @@ watch(
 )
 
 const showZh = ref(Boolean(c.value.abstract_zh))
-const aiTab = ref<'glance' | 'credibility' | null>(null)
-const aiResult = ref<{ glance?: string; credibility?: string }>({})
-const aiLoading = ref<'glance' | 'credibility' | null>(null)
-const aiStatus = ref('')
-let aiAbort: AbortController | null = null
 const translateLoading = ref(false)
-const error = ref('')
+const actionError = ref('')
 const showNote = ref(false)
 const noteDraft = ref(c.value.note || '')
 const showFolders = ref(false)
 const figFailed = ref(false)
+
+const ai = useAiAnalysis(
+  () => c.value,
+  (card) => emit('changed', card),
+)
+const error = computed(() => actionError.value || ai.error.value)
 
 const date = computed(() => new Date(c.value.published_at).toLocaleDateString('zh-CN'))
 const authors = computed(() => {
   const a = c.value.authors || []
   return a.length > 4 ? a.slice(0, 4).join(', ') + ' 等' : a.join(', ')
 })
-const aiHtml = computed(() =>
-  aiTab.value && aiResult.value[aiTab.value] ? renderMarkdown(aiResult.value[aiTab.value]!) : '',
-)
+const aiHtml = computed(() => {
+  const tab = ai.tab.value
+  if (!tab) return ''
+  const text = ai.results.value[tab]
+  return text ? renderMarkdown(text) : ''
+})
 
 async function toggle(kind: 'like' | 'save' | 'hide') {
   const map: Record<
@@ -56,7 +63,7 @@ async function toggle(kind: 'like' | 'save' | 'hide') {
     await api.event(c.value.id, cur ? m.off : m.on)
   } catch (e) {
     c.value[m.field] = cur
-    error.value = (e as Error).message
+    actionError.value = (e as Error).message
   }
 }
 
@@ -66,123 +73,34 @@ async function translate() {
     return
   }
   translateLoading.value = true
-  error.value = ''
+  actionError.value = ''
   try {
     const r = await api.translate(c.value.id)
     c.value.abstract_zh = r.text
     showZh.value = true
     emit('changed', { ...c.value })
   } catch (e) {
-    error.value = (e as Error).message
+    actionError.value = (e as Error).message
   } finally {
     translateLoading.value = false
   }
 }
 
-async function analyze(kind: 'glance' | 'credibility') {
-  if (aiTab.value === kind) {
-    aiAbort?.abort()
-    aiAbort = null
-    aiLoading.value = null
-    aiStatus.value = ''
-    aiTab.value = null
-    return
-  }
-  aiAbort?.abort()
-  aiAbort = null
-  aiTab.value = kind
-  aiStatus.value = ''
-  aiLoading.value = null
-  if (aiResult.value[kind]) return
-
-  error.value = ''
-  aiLoading.value = kind
-  const ctrl = new AbortController()
-  aiAbort = ctrl
-  let acc = ''
-  let lastRender = 0
-  let timer: number | null = null
-
-  const flush = () => {
-    aiResult.value[kind] = acc
-    lastRender = performance.now()
-  }
-  const schedule = () => {
-    if (timer !== null) return
-    const wait = Math.max(0, 70 - (performance.now() - lastRender))
-    timer = window.setTimeout(() => {
-      timer = null
-      flush()
-    }, wait)
-  }
-
-  await api.analyzeStream(
-    c.value.id,
-    kind,
-    {
-      onStatus: (t) => (aiStatus.value = t),
-      onDelta: (t) => {
-        if (aiAbort !== ctrl) return
-        acc += t
-        if (aiLoading.value) aiLoading.value = null
-        schedule()
-      },
-      onDone: async (cached) => {
-        if (timer !== null) {
-          clearTimeout(timer)
-          timer = null
-        }
-        flush()
-        aiStatus.value = ''
-        aiLoading.value = null
-        aiAbort = null
-        if (kind === 'glance') c.value.has_glance = true
-        else c.value.has_credibility = true
-        emit('changed', { ...c.value })
-        if (!cached) {
-          try {
-            await api.event(c.value.id, 'ai')
-          } catch {
-            /* ignore */
-          }
-        }
-      },
-      onError: (t) => {
-        if (aiAbort !== ctrl) return
-        if (timer !== null) {
-          clearTimeout(timer)
-          timer = null
-        }
-        error.value = t
-        aiLoading.value = null
-        aiStatus.value = ''
-        aiAbort = null
-        if (!acc) aiTab.value = null
-        else flush()
-      },
-    },
-    ctrl.signal,
-  )
-  if (aiLoading.value === kind) aiLoading.value = null
-}
-
-onUnmounted(() => aiAbort?.abort())
-
 async function saveNote() {
-  error.value = ''
+  actionError.value = ''
   try {
     await api.note(c.value.id, noteDraft.value)
     c.value.note = noteDraft.value.trim() || null
     emit('changed', { ...c.value })
     showNote.value = false
   } catch (e) {
-    error.value = (e as Error).message
+    actionError.value = (e as Error).message
   }
 }
 
 async function toggleFolder(f: Folder) {
   const has = c.value.folders.some((x) => x.id === f.id)
-  error.value = ''
+  actionError.value = ''
   try {
     if (has) await api.removeFromFolder(f.id, c.value.id)
     else await api.addToFolder(f.id, c.value.id)
@@ -191,7 +109,7 @@ async function toggleFolder(f: Folder) {
       : [...c.value.folders, { id: f.id, name: f.name }]
     emit('changed', { ...c.value })
   } catch (e) {
-    error.value = (e as Error).message
+    actionError.value = (e as Error).message
   }
 }
 
@@ -256,17 +174,12 @@ async function copyLink() {
         <button class="btn" @click="showFolders = !showFolders">
           文件夹{{ c.folders.length ? ` (${c.folders.length})` : '' }}
         </button>
-        <div v-if="showFolders" class="folder-menu">
-          <p v-if="!folders || !folders.length" class="mono">还没有文件夹，去「库」创建</p>
-          <label v-for="f in folders || []" :key="f.id" class="folder-item">
-            <input
-              type="checkbox"
-              :checked="c.folders.some((x) => x.id === f.id)"
-              @change="toggleFolder(f)"
-            />
-            {{ f.name }}
-          </label>
-        </div>
+        <FolderMenu
+          v-if="showFolders"
+          :folders="folders"
+          :selected="c.folders"
+          @toggle="toggleFolder"
+        />
       </div>
       <button class="btn" @click="showNote = !showNote">笔记</button>
       <a class="btn" :href="c.url" target="_blank" rel="noreferrer">arXiv</a>
@@ -282,28 +195,26 @@ async function copyLink() {
     </div>
 
     <div v-if="aiReady" class="ai-row">
-      <button class="btn" :class="{ active: aiTab === 'glance' }" @click="analyze('glance')">
+      <button class="btn" :class="{ active: ai.tab.value === 'glance' }" @click="ai.analyze('glance')">
         &gt; AI 解读
       </button>
       <button
         class="btn"
-        :class="{ active: aiTab === 'credibility' }"
-        @click="analyze('credibility')"
+        :class="{ active: ai.tab.value === 'credibility' }"
+        @click="ai.analyze('credibility')"
       >
         &gt; 实验可靠性
       </button>
     </div>
 
-    <div v-if="aiTab" class="ai-panel">
-      <div v-if="aiLoading || (!aiResult[aiTab] && aiStatus)" class="mono ai-loading">
-        &gt; {{ aiStatus || (aiTab === 'glance' ? '正在解读…' : '正在分析实验数据…') }}
-      </div>
-      <div v-if="aiHtml" class="markdown" :class="{ streaming: aiLoading === null && aiAbort }" v-html="aiHtml" />
-      <div v-if="aiStatus && aiResult[aiTab]" class="mono ai-status">&gt; {{ aiStatus }}</div>
-      <p v-if="aiTab === 'credibility'" class="disclaimer mono">
-        以上为 AI 基于论文全文的推断，仅供参考，不构成事实指控。
-      </p>
-    </div>
+    <AiPanel
+      v-if="ai.tab.value"
+      :tab="ai.tab.value"
+      :loading="ai.loading.value === ai.tab.value"
+      :status="ai.status.value"
+      :html="aiHtml"
+      :streaming="ai.loading.value === null"
+    />
 
     <p v-if="error" class="error">{{ error }}</p>
   </article>
@@ -425,28 +336,6 @@ async function copyLink() {
 .folder-wrap {
   position: relative;
 }
-.folder-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  background: var(--bg-card);
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  padding: 10px 14px;
-  min-width: 180px;
-  z-index: 10;
-  box-shadow: var(--shadow);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.folder-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  cursor: pointer;
-}
 .note-box {
   margin-top: 12px;
   display: flex;
@@ -470,20 +359,6 @@ async function copyLink() {
   display: flex;
   gap: 8px;
   margin-top: 14px;
-}
-.ai-panel {
-  margin-top: 12px;
-  background: var(--bg-soft);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 14px 18px;
-}
-.ai-loading {
-  padding: 6px 0;
-}
-.disclaimer {
-  margin-top: 10px;
-  color: var(--ink-3);
 }
 .error {
   color: var(--err);

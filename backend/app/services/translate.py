@@ -1,10 +1,11 @@
-"""翻译：摘要 / 任意文本 → 中文，结果缓存。"""
+"""翻译服务：摘要 / 任意文本 → 中文，结果缓存。"""
 from __future__ import annotations
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Paper, Translation
+from ..config import settings
+from ..models import Paper
+from ..repositories import cache as cache_repo
 from . import llm
 
 SYS = (
@@ -14,32 +15,17 @@ SYS = (
 
 
 def translate_text(text: str, lang: str = "zh") -> str:
-    out = llm.chat(
+    return llm.chat(
         [{"role": "system", "content": SYS}, {"role": "user", "content": text}],
         temperature=0.2,
         max_tokens=3000,
     )
-    return out
 
 
 def translate_abstract(db: Session, paper: Paper, lang: str = "zh") -> str:
-    row = db.execute(
-        select(Translation).where(
-            Translation.paper_id == paper.id,
-            Translation.field == "abstract",
-            Translation.target_lang == lang,
-        )
-    ).scalar_one_or_none()
-    if row:
-        return row.text
+    cached = cache_repo.get_translation(db, paper.id, "abstract", lang)
+    if cached:
+        return cached
     text = translate_text(paper.abstract_clean or paper.abstract, lang)
-    db.add(Translation(paper_id=paper.id, field="abstract", target_lang=lang,
-                       text=text, model=llm_model_name()))
-    db.commit()
+    cache_repo.save_translation(db, paper.id, "abstract", lang, text, settings.llm_model)
     return text
-
-
-def llm_model_name() -> str:
-    from ..config import settings
-
-    return settings.llm_model

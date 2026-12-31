@@ -1,12 +1,18 @@
-"""AI 解读与真实性分析。"""
+"""AI 分析服务：结构化解读（glance）与实验可靠性评估（credibility），支持缓存与流式输出。"""
 from __future__ import annotations
 
-from sqlalchemy import select
+from typing import Iterator
+
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import Analysis, Paper
+from ..db import SessionLocal
+from ..models import Paper
+from ..repositories import cache as cache_repo
+from ..repositories import papers as papers_repo
 from . import llm
+
+KINDS = ("glance", "credibility")
 
 GLANCE_SYS = """你是一名计算机领域的资深研究者。阅读论文摘要/正文，输出结构化中文解读，使用 Markdown：
 ## 一句话总结
@@ -34,22 +40,8 @@ CREDIBILITY_SYS = """你是一名严谨的实验方法学审稿人。任务：�
 数学公式使用 LaTeX：行内 $...$，独立公式 $$...$$。"""
 
 
-def get_analysis(db: Session, paper_id: str, kind: str) -> str | None:
-    row = db.execute(
-        select(Analysis).where(Analysis.paper_id == paper_id, Analysis.kind == kind)
-    ).scalar_one_or_none()
-    return row.result if row else None
-
-
-def save_analysis(db: Session, paper_id: str, kind: str, result: str, model: str) -> None:
-    row = db.execute(
-        select(Analysis).where(Analysis.paper_id == paper_id, Analysis.kind == kind)
-    ).scalar_one_or_none()
-    if row:
-        row.result, row.model = result, model
-    else:
-        db.add(Analysis(paper_id=paper_id, kind=kind, result=result, model=model))
-    db.commit()
+def model_for(kind: str) -> str:
+    return settings.llm_model_reasoning if kind == "credibility" else settings.llm_model
 
 
 def glance_messages(paper: Paper, full_text: str | None = None) -> list[dict]:
@@ -73,16 +65,8 @@ def credibility_messages(paper: Paper, full_text: str) -> list[dict]:
     ]
 
 
-def model_for(kind: str) -> str:
-    return settings.llm_model_reasoning if kind == "credibility" else settings.llm_model
-
-
-def model_label(kind: str) -> str:
-    return model_for(kind)
-
-
 def prepare(paper: Paper, kind: str) -> tuple[list[dict], str, str]:
-    """构造 LLM 输入。返回 (messages, model, 阶段提示)。可能触发 PDF 下载/解析。"""
+    """构造 LLM 输入（必要时下载/解析 PDF）。返回 (messages, model, 阶段提示)。"""
     from . import pdf  # 延迟导入 PyMuPDF
 
     if kind == "credibility":
@@ -102,24 +86,47 @@ def prepare(paper: Paper, kind: str) -> tuple[list[dict], str, str]:
 
 
 def run_analyze(db: Session, paper: Paper, kind: str) -> str:
-    cached = get_analysis(db, paper.id, kind)
+    """非流式分析（命中缓存直接返回）。"""
+    cached = cache_repo.get_analysis(db, paper.id, kind)
     if cached:
         return cached
-    from . import pdf  # 延迟导入 PyMuPDF
-
-    from . import pdf
-
-    if kind == "credibility":
-        full_text = pdf.extract_text(paper)
-        messages = credibility_messages(paper, full_text)
-    else:
-        full_text = None
-        try:
-            full_text = pdf.extract_text(paper)
-        except Exception:  # noqa: BLE001
-            full_text = None
-        messages = glance_messages(paper, full_text)
-    model = model_for(kind)
+    messages, model, _ = prepare(paper, kind)
     result = llm.chat(messages, model=model, temperature=0.2, max_tokens=3000)
-    save_analysis(db, paper.id, kind, result, model)
+    cache_repo.save_analysis(db, paper.id, kind, result, model)
     return result
+
+
+def stream_analyze(paper_id: str, kind: str) -> Iterator[dict]:
+    """流式分析，产出事件 dict：status / delta / done / error。结果自动写入缓存。"""
+    db = SessionLocal()
+    try:
+        paper = papers_repo.get(db, paper_id)
+        if paper is None:
+            yield {"type": "error", "text": "paper not found"}
+            return
+        cached = cache_repo.get_analysis(db, paper_id, kind)
+        if cached:
+            yield {"type": "delta", "text": cached}
+            yield {"type": "done", "cached": True}
+            return
+        yield {"type": "status", "text": "正在准备论文内容（必要时下载并解析 PDF）…"}
+        try:
+            messages, model, hint = prepare(paper, kind)
+        except Exception as e:  # noqa: BLE001
+            yield {"type": "error", "text": f"解析论文失败: {e}"}
+            return
+        yield {"type": "status", "text": hint}
+        parts: list[str] = []
+        for delta in llm.chat_stream(messages, model=model, temperature=0.2, max_tokens=4096):
+            parts.append(delta)
+            yield {"type": "delta", "text": delta}
+        result = "".join(parts).strip()
+        if result:
+            cache_repo.save_analysis(db, paper_id, kind, result, model)
+        yield {"type": "done", "cached": False}
+    except llm.AIUnavailable as e:
+        yield {"type": "error", "text": str(e)}
+    except Exception as e:  # noqa: BLE001
+        yield {"type": "error", "text": f"分析失败: {e}"}
+    finally:
+        db.close()

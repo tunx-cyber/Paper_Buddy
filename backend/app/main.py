@@ -1,4 +1,4 @@
-"""FastAPI 入口。"""
+"""FastAPI 入口：应用装配（路由、中间件、静态托管、启动任务）。"""
 from __future__ import annotations
 
 import logging
@@ -10,12 +10,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select
 
-from .api.routes import router
+from .api import router
 from .config import settings
 from .db import SessionLocal, init_db
-from .models import Paper
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("paperbuddy")
@@ -23,34 +21,24 @@ log = logging.getLogger("paperbuddy")
 # 前端产物随应用打包（冻结后位于 _MEIPASS/web/dist）
 DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 
-
-def _ensure_fts() -> None:
-    """启动时检查 FTS 索引与论文表是否一致，不一致则重建。"""
-    from sqlalchemy import text
-
-    from .crawlers.arxiv import rebuild_fts
-
-    db = SessionLocal()
-    try:
-        n_papers = db.execute(select(func.count()).select_from(Paper)).scalar_one()
-        n_fts = db.execute(text("SELECT COUNT(*) FROM papers_fts")).scalar_one()
-        if n_papers != n_fts:
-            log.info("FTS out of sync (%s papers / %s indexed), rebuilding", n_papers, n_fts)
-            rebuild_fts(db)
-    finally:
-        db.close()
-
-
 _scheduler_mod = None
 
 
 def _startup_tasks() -> None:
     """后台线程：FTS 校验、定时任务、首次抓取。不阻塞 HTTP 服务就绪。"""
     global _scheduler_mod
+    from .repositories import papers as papers_repo
+
     try:
-        _ensure_fts()
+        db = SessionLocal()
+        try:
+            if papers_repo.ensure_fts_synced(db):
+                log.info("FTS index rebuilt")
+        finally:
+            db.close()
     except Exception:  # noqa: BLE001
         log.exception("FTS check failed")
+
     try:
         from . import scheduler as sched
 
@@ -58,19 +46,20 @@ def _startup_tasks() -> None:
         _scheduler_mod = sched
     except Exception:  # noqa: BLE001
         log.exception("scheduler start failed")
+
     if settings.sync_on_start:
         try:
             db = SessionLocal()
             try:
-                empty = db.execute(select(func.count()).select_from(Paper)).scalar_one() == 0
+                empty = papers_repo.count(db) == 0
             finally:
                 db.close()
             if empty:
-                from .crawlers import arxiv
+                from .services import sync as sync_service
 
-                if not arxiv.status().get("running"):
+                if not sync_service.status().get("running"):
                     log.info("empty library, starting initial arxiv sync")
-                    arxiv.sync()
+                    sync_service.sync()
         except Exception:  # noqa: BLE001
             log.exception("initial sync failed")
 

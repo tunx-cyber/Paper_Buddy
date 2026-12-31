@@ -105,9 +105,9 @@ onMounted(async () => {
 
       <div class="side-section mono">导出当前列表</div>
       <div class="export-row">
-        <a class="btn" :href="`/api/export?kind=${encodeURIComponent(kind)}&format=bibtex`">BibTeX</a>
-        <a class="btn" :href="`/api/export?kind=${encodeURIComponent(kind)}&format=markdown`">Markdown</a>
-        <a class="btn" :href="`/api/export?kind=${encodeURIComponent(kind)}&format=json`">JSON</a>
+        <a class="btn" :href="api.exportUrl(kind, 'bibtex')">BibTeX</a>
+        <a class="btn" :href="api.exportUrl(kind, 'markdown')">Markdown</a>
+        <a class="btn" :href="api.exportUrl(kind, 'json')">JSON</a>
       </div>
     </aside>
 

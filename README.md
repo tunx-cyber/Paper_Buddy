@@ -90,15 +90,16 @@ paper_reader/
 │   │   ├── main.py            # FastAPI 入口 + 静态托管
 │   │   ├── config.py          # .env 配置
 │   │   ├── db.py / models.py / schemas.py
-│   │   ├── api/routes.py      # 所有 HTTP 接口
-│   │   ├── crawlers/arxiv.py  # arXiv 抓取
-│   │   ├── services/          # llm / translate / analyze / pdf / figures / recommend / export
+│   │   ├── api/               # HTTP 接口（按域拆分为 system/feed/papers/search/ai/folders/library）
+│   │   ├── repositories/      # 数据访问（papers / library / cache）
+│   │   ├── crawlers/arxiv.py  # arXiv API 客户端（纯请求与解析）
+│   │   ├── services/          # 业务编排（sync / search / feed / serializers / analyze / translate / llm / pdf / figures / export）
 │   │   └── scheduler.py       # 定时任务
 │   ├── run.py                 # 本地启动入口
 │   └── pyproject.toml
 ├── web/                       # Vue 3 前端（推送流 / 搜索 / 库 / 状态）
 ├── desktop/                   # 桌面壳与打包脚本
-├── docs/requirements.md       # 需求文档
+├── docs/                      # 需求文档、架构文档
 ├── .env.example
 └── data/                      # 运行时生成：数据库、配图、PDF 缓存
 ```
@@ -106,6 +107,7 @@ paper_reader/
 ## 文档
 
 - [需求文档](docs/requirements.md)
+- [架构与代码结构](docs/architecture.md)
 
 ## 说明
 
