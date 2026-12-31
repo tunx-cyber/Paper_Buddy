@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import router
@@ -18,8 +19,29 @@ from .db import SessionLocal, init_db
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("paperbuddy")
 
-# 前端产物随应用打包（冻结后位于 _MEIPASS/web/dist）
-DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
+def _find_dist() -> Path:
+    """定位前端构建产物目录（源码运行 / PyInstaller 冻结后的各种布局）。"""
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):
+        base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates += [
+            base / "web" / "dist",
+            base.parent / "Resources" / "web" / "dist",
+            exe_dir / "web" / "dist",
+        ]
+    here = Path(__file__).resolve()
+    candidates += [
+        here.parents[2] / "web" / "dist",  # backend/app/main.py -> 仓库根
+        here.parents[1] / "web" / "dist",
+    ]
+    for c in candidates:
+        if (c / "index.html").exists():
+            return c
+    return candidates[0]
+
+
+DIST = _find_dist()
 
 def _startup_tasks() -> None:
     """后台线程：校验本地库 FTS 索引。不阻塞 HTTP 服务就绪。"""
@@ -79,6 +101,7 @@ app.add_middleware(
 )
 app.include_router(router)
 
+log.info("web dist: %s", DIST)
 if (DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
@@ -89,7 +112,11 @@ def spa(full_path: str):
         return {"detail": "not found"}
     index = DIST / "index.html"
     if not index.exists():
-        return {"detail": "web/dist 尚未构建，请先运行 cd web && npm run build（开发时请用 npm run dev）"}
+        return HTMLResponse(
+            "<h3>前端尚未构建</h3><p>请先运行 <code>cd web && npm run build</code>"
+            "（开发时可用 <code>npm run dev</code>）。</p>",
+            status_code=200,
+        )
     candidate = DIST / full_path
     if full_path and candidate.is_file():
         return FileResponse(candidate)
