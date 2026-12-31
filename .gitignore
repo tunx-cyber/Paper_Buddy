@@ -1,0 +1,11 @@
+.env
+data/
+__pycache__/
+*.pyc
+.venv/
+backend/.venv/
+web/node_modules/
+web/dist/
+desktop/build/
+desktop/dist/
+.DS_Store
