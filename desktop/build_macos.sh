@@ -17,6 +17,29 @@ uv run pyinstaller \
   --collect-all webview \
   --collect-all pystray \
   --collect-submodules app \
+  --exclude-module numpy \
+  --exclude-module scipy \
+  --exclude-module matplotlib \
+  --exclude-module onnxruntime \
+  --exclude-module networkx \
+  --exclude-module pymupdf_layout \
+  --exclude-module pymupdf4llm \
+  --exclude-module tkinter \
+  --exclude-module _tkinter \
+  --exclude-module unittest \
+  --exclude-module pydoc \
+  --exclude-module doctest \
+  --exclude-module setuptools \
+  --exclude-module pip \
+  --exclude-module wheel \
+  --exclude-module PyQt5 \
+  --exclude-module PyQt6 \
+  --exclude-module PySide6 \
+  --exclude-module IPython \
+  --exclude-module jupyter \
+  --exclude-module pytest \
+  --exclude-module sphinx \
+  --exclude-module lib2to3 \
   --hidden-import app.main \
   --hidden-import "app.api" \
   --hidden-import "app.api.ai" \

@@ -79,7 +79,7 @@ def _from_html(pid: str) -> Path | None:
 
 
 def _from_pdf(paper: Any) -> Path | None:
-    import fitz
+    import pymupdf as fitz
 
     pid = _field(paper, "id")
     try:

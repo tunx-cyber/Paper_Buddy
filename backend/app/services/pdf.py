@@ -39,7 +39,7 @@ def download_pdf(paper: Any) -> str:
 
 
 def extract_text(paper: Any, max_chars: int = MAX_CHARS) -> str:
-    import fitz  # PyMuPDF
+    import pymupdf as fitz  # PyMuPDF
 
     path = download_pdf(paper)
     doc = fitz.open(path)

@@ -75,9 +75,20 @@ uv run python ../desktop/paperbuddy_desktop.py
 
 ## 发布与分发
 
-1. 在本地或 CI 构建：推送 `v*` 标签（如 `git tag v0.1.0 && git push --tags`）时，
-   `.github/workflows/release.yml` 会自动在 macOS 与 Windows runner 上构建，并把两个 zip 上传到 GitHub Release。
-2. 也可以本地构建后把 `release/` 下的 zip 手动上传到 Release / 网盘。
+> ⚠️ 不要把打包好的 zip 提交进 Git 仓库：GitHub 单文件限制 100 MB，且二进制不应进版本库
+> （`release/`、`backend/dist/`、`backend/build/` 已在 `.gitignore` 中）。
+> 发布用「GitHub Release 附件」：Release 附件单文件上限 2 GB。
+
+1. **自动发布（推荐）**：推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）时，
+   `.github/workflows/release.yml` 会自动在 macOS 与 Windows runner 上构建，并把两个 zip 挂到该 tag 的 GitHub Release。
+2. **手动发布**（本地构建后，用 GitHub CLI 上传附件；网页上传对大文件不稳定）：
+   ```bash
+   ./desktop/build_macos.sh            # 产出 release/PaperBuddy-macOS-arm64.zip（约 55 MB）
+   gh release create v0.1.0 release/PaperBuddy-macOS-arm64.zip \
+     --title "Paper Buddy v0.1.0" --notes "首个发布版本"
+   # 之后补传其它平台产物：
+   gh release upload v0.1.0 release/PaperBuddy-Windows-x64.zip
+   ```
 3. 使用者说明：
    - **macOS**：解压得到 `Paper Buddy.app`，拖入「应用程序」。应用未做 Apple 公证，首次打开请**右键 → 打开**
      （或执行 `xattr -dr com.apple.quarantine "/Applications/Paper Buddy.app"`）。
