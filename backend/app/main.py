@@ -50,6 +50,12 @@ async def lifespan(_app: FastAPI):
     init_db()
     threading.Thread(target=_startup_tasks, daemon=True, name="startup").start()
     yield
+    try:
+        from .services import llm
+
+        llm.close_client()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 app = FastAPI(title="Paper Buddy", version="0.1.0", lifespan=lifespan)
