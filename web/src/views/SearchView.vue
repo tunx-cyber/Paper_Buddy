@@ -91,13 +91,13 @@ onUnmounted(() => {
     </form>
     <label class="online-toggle">
       <input v-model="online" type="checkbox" @change="doSearch" />
-      在线搜索 arXiv（按相关性，同时存入本地库；关闭则只搜本地已抓取的论文）
+      在线搜索 arXiv + 顶会顶刊（ICLR / NeurIPS / ICML / ACL …）；关闭则只搜个人库
     </label>
     <p v-if="notice" class="mono notice">{{ notice }}</p>
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="searched && !loading && !cards.length" class="mono empty">没有找到相关论文</p>
     <p v-if="searched && cards.length" class="mono summary">
-      {{ source === 'arxiv' ? 'arXiv 在线搜索' : '本地搜索' }} · 共 {{ total }} 篇，已加载
+      {{ source === 'online' ? '在线搜索' : '个人库搜索' }} · 共 {{ total }} 篇，已加载
       {{ cards.length }} 篇
     </p>
     <PaperCard

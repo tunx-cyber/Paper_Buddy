@@ -43,26 +43,26 @@
 
 ---
 
-## 3. 数据源与抓取
+## 3. 数据源与本地存储策略
 
-**支持来源**
-- 第一优先（MVP）：**arXiv**（官方 API：`http://export.arxiv.org/api/query`，Atom XML，按分类分页抓取，≥3s 间隔，礼貌限速）。
-- 后续扩展：**ACL Anthology**（解析 HTML）、**ICML/NeurIPS(PMLR)**、**ICLR(OpenReview API)**。
-  - 会议论文若存在 arXiv 版本，优先使用 arXiv 版本的数据与链接。
-  - 也可借助 **OpenAlex** 按 venue 检索会议论文（参考仓库做法，成本低、覆盖广）。
+**核心策略：论文在线获取，本地只保存用户需要的论文。**
 
-**抓取内容（元数据）**
-- 标题、作者列表、摘要（原始英文 + LaTeX 清理后的纯文本）、arXiv id / DOI、发布时间、更新时间、
-  主分类与交叉分类、原文链接、PDF 链接、comment（页码/图表数/录用信息）。
+- 浏览推送 / 搜索 / 查看卡片时，论文数据来自在线源，**不写入数据库**（仅在内存中缓存，默认 30 分钟）。
+- 只有当你**喜欢 / 收藏 / 不感兴趣 / 记笔记 / 加入文件夹 / 触发 AI 翻译或分析**时，该论文才写入本地库 `papers` 表。
+- 启动时会自动清理本地库中未被关心的论文（prune），保持数据库精简。
+- 推送流「已看过不重复」只记录论文 id（`events` 表 `shown`），不保存论文内容。
 
-**抓取策略**
-- 按 `.env` 中配置的 arXiv 分类抓取（默认 `cs.AI, cs.LG, cs.CL, cs.CV, cs.IR, cs.RO`）。
-- 每页 200 条，按发布时间倒序翻页，直到超出时间窗口；保留滚动窗口（默认 90 天，可配置）。
-- 论文新版本（v2+）覆盖旧记录；若文本变化则使旧翻译/分析缓存失效。
-- 手动「立即同步」按钮 + 定时任务（`SYNC_TIMES`）；首次启动库为空时自动抓取一次。
-- 全文检索索引（FTS5）随时保持同步：新论文入库即写入，启动时若发现不一致自动重建。
+**在线数据源（可插拔爬取接口）**
 
-**数据量级**：几千～几万篇（参考：5 万篇约 0.6 GB，SQLite 足够）。
+| 源 | 覆盖 | 实现 |
+|---|---|---|
+| arXiv 官方 API | `ARXIV_CATEGORIES` 指定分类的最新论文 + 相关性搜索 | Atom API，≥3s 限速；多分类合并为一次请求 |
+| OpenAlex | 顶会顶刊：ICLR / NeurIPS / ICML / CVPR / ACL / EMNLP / TPAMI 等（按 source id 过滤）+ 跨会议搜索 | `crawlers/openalex.py`，带摘要与开放 PDF 链接 |
+| ACL Anthology | ACL / EMNLP / NAACL / EACL / COLING 论文集（解析卷 BibTeX，摘要按需抓取） | `crawlers/acl_anthology.py`（OpenAlex 失败时兜底） |
+| OpenReview | ICLR / NeurIPS / ICML 官方 API | `crawlers/openreview.py`（遇到人机验证 403 时自动跳过，降级 OpenAlex） |
+
+源列表由 `.env` 配置：`ARXIV_CATEGORIES`、`VENUES`；场馆与数据源标识映射见 `crawlers/venues.py`。
+多源结果按标题去重合并；抓取失败自动降级，不影响其它源。
 
 ---
 
@@ -84,16 +84,16 @@
 - 卡片操作：喜欢 / 收藏 / 不感兴趣 / 加入文件夹 / 笔记 / 复制链接 / 打开 arXiv / 打开 PDF / AI 解读 / 实验可靠性。
 - 快捷键盘操作（`j/k` 或 `↑/↓` 翻页，`l` 喜欢，`s` 收藏，`h` 隐藏，`r` 刷新）。
 - **已展示过的论文默认不再重复出现在推送流**（「重置已看」可恢复）。
-- 新批次为空时给出原因（未抓取 / 已刷完）。
-- 推送流排序（MVP）：关注分类 + 时间窗口内按发布时间倒序为主，掺入随机探索；已看/已隐藏排除；
-  同一主分类有数量上限保证多样性。
+- 推送候选来自在线源缓存池（arXiv 最新 + 各顶会顶刊近期论文）；池子耗尽时自动请求下一页。
+- 新批次为空时给出原因并可点「刷新」。
+- 推送流排序（MVP）：在线候选按时间衰减 + 关注场馆/分类偏好 + 随机探索打分；已看/已隐藏排除；
+  同一分类/场馆有数量上限保证多样性。
 
 ### 4.2 搜索
-- **在线搜索 arXiv（默认开启）**：直接调用 arXiv 官方 API（`sortBy=relevance`，关键词间 AND，支持引号短语），
-  结果同时写入本地库与 FTS 索引；失败时自动退回本地搜索并提示。
-- **本地搜索**：标题/摘要/作者，SQLite FTS5 全文索引（BM25 排序），无 FTS 时回退 LIKE。
+- **在线搜索（默认开启）**：同时查询 arXiv API（`sortBy=relevance`）与 OpenAlex（限 `VENUES` 中的顶会顶刊），
+  按标题去重后交错合并；不写入本地库。
+- **个人库搜索**：关闭在线开关后只搜索本地库（SQLite FTS5，BM25），即你关心过的论文。
 - **分页**：每批**最多 20 篇**（`limit` 上限 20）；页面滑到底部自动加载下一批；显示「共 X 篇，已加载 Y 篇」与「已到底」。
-  在线搜索的 `offset` 透传给 arXiv API（total 上限 2000）。
 - **AI 辅助搜索**（第二阶段）：
   - 将自然语言查询转成结构化检索条件 + 关键词（如"最近三个月关于扩散模型做机器人控制的论文"）。
   - 可选：语义向量召回 + LLM 重排 + 一句话理由；对搜索结果做总结/对比。
@@ -152,8 +152,8 @@
 | 层 | 选型 |
 |---|---|
 | 后端 | **Python 3.12+ + FastAPI**（Uvicorn），虚拟环境用 **`uv`**，抓取 `httpx` + `feedparser` + `beautifulsoup4`，PDF 解析 `PyMuPDF` |
-| 存储 | **SQLite**（SQLAlchemy 2.x），全文检索用 FTS5；向量初期内存 numpy（后续） |
-| 定时任务 | APScheduler |
+| 存储 | **SQLite**（SQLAlchemy 2.x）只存用户关心的论文；全文检索 FTS5；在线源结果仅内存缓存 |
+| 在线源 | arXiv API、OpenAlex、ACL Anthology、OpenReview（`crawlers/`） |
 | LLM | `openai` SDK（OpenAI 兼容协议 → DeepSeek），流式 SSE |
 | Web 前端 | **Vue 3 + Vite + TypeScript**（Vue Router；样式手写 CSS 变量），`marked` + `katex` 渲染 |
 | 桌面 App | pywebview（WebView 窗口 + 托盘）+ PyInstaller 打包，macOS / Windows |
@@ -163,40 +163,39 @@
 
 ## 6. 数据模型
 
-- `papers`：id(arXiv id)、title、abstract、abstract_clean、authors(JSON)、source、categories(JSON)、primary_category、
-  comment、published_at、updated_at、url、pdf_url、created_at
-- `folders`：id、name、created_at
-- `folder_papers`：folder_id、paper_id（多对多）
+本地库只保存用户关心过的论文及派生数据：
+
+- `papers`：id、source、venue、title、abstract、abstract_clean、authors(JSON)、categories(JSON)、primary_category、
+  comment、published_at、updated_at、url、pdf_url、created_at（**在线浏览的论文不写入**）
 - `interactions`：paper_id、liked、saved、hidden、note、updated_at
-- `events`：paper_id、kind（shown/skip/like/unlike/save/unsave/hide/unhide/open/ai）、created_at
+- `folder_papers` / `folders`：文件夹（多对多）
+- `events`：paper_id、kind（shown / like / save / hide / ai…）、created_at（`shown` 只记 id，用于避免重复推送）
 - `translations`：paper_id、field、target_lang、text、model、created_at
 - `analyses`：paper_id、kind（glance / credibility）、result、model、created_at
-- `papers_fts`：FTS5 虚拟表（paper_id, title, abstract_clean, authors_text）
-- `tags`（可选，第二阶段）
+- `papers_fts`：FTS5（只索引本地库中的论文）
+
+本地磁盘缓存：`data/figs/`（配图）、`data/pdfs/`（PDF）。
 
 ---
 
 ## 7. API
 
 ```
-GET  /api/feed?n=6                 # 下一批推送卡片（排除已看/已隐藏），附带推荐理由
-POST /api/events                   # 上报行为：shown / skip / like / unlike / save / unsave / hide / unhide / open / ai
+GET  /api/feed?n=6                 # 在线获取下一批推送卡片（含推荐理由，不写库）
+POST /api/events                   # 行为事件：like/unlike/save/unsave/hide/unhide/skip/open/ai
+                                   #   喜欢/收藏/隐藏需附带 paper 数据以按需落库
 POST /api/seen/reset               # 重置已看记录
-GET  /api/papers/{id}              # 论文详情（含已缓存的 AI 结果）
-GET  /api/figure/{id}              # 论文配图（按需生成并缓存）
-POST /api/papers/{id}/note         # 设置笔记
-GET  /api/search?q=&limit=&offset=&online=true|false  # 搜索（在线 arXiv 或本地 FTS），limit 上限 20，返回 {cards, total, has_more, source}
-POST /api/ai/translate             # {paper_id | text, lang}
-POST /api/ai/analyze               # {paper_id, kind: glance|credibility}（非流式，命中缓存）
+GET  /api/papers/{id}              # 本地库论文详情（含已缓存 AI 结果）
+GET  /api/figure/{id}              # 论文配图（在线卡片也可按需生成并缓存）
+POST /api/papers/{id}/note         # 设置笔记（附带 paper 数据可自动落库）
+GET  /api/search?q=&limit=&offset=&online=true|false   # 在线搜索 / 个人库搜索，limit 上限 20
+POST /api/ai/translate             # {paper_id, paper?, text?, lang}
+POST /api/ai/analyze               # {paper_id, paper?, kind: glance|credibility}
 POST /api/ai/analyze/stream        # 同上，SSE 流式：status / delta / done / error
-POST /api/ai/ask                   # 可选：论文问答（后续）
-GET/POST/DELETE /api/folders       # 文件夹管理
-POST /api/folders/{id}/papers      # 添加论文到文件夹
-DELETE /api/folders/{id}/papers/{paper_id}
+GET/POST/DELETE /api/folders       # 文件夹管理（添加论文需附带 paper 数据）
 GET  /api/library?kind=all|liked|saved|note|hidden|folder:{id}
 GET  /api/export?kind=&format=bibtex|markdown|json
-POST /api/sync                     # 立即抓取
-GET  /api/status                   # 抓取进度、库规模、AI 配置状态
+GET  /api/status                   # 本地库规模、源配置、AI 状态
 GET  /api/settings                 # 当前配置（不含密钥）
 ```
 
@@ -224,19 +223,18 @@ PORT=8000
 # 路径（相对仓库根目录）
 DATA_DIR=./data
 
-# 抓取
+# 在线论文源
 ARXIV_CATEGORIES=cs.AI,cs.LG,cs.CL,cs.CV,cs.IR,cs.RO
-SYNC_WINDOW_DAYS=90
-SYNC_TIMES=12:35,23:30
-SYNC_ON_START=true
+VENUES=iclr,neurips,icml,cvpr,acl,emnlp
+FEED_WINDOW_DAYS=30
+SOURCE_CACHE_MINUTES=30
+OPENALEX_API_KEY=
 
 # LLM（OpenAI 兼容协议，DeepSeek）
 LLM_BASE_URL=https://api.deepseek.com
 LLM_API_KEY=sk-xxxx
-LLM_MODEL=deepseek-chat                # 翻译 / 解读默认
-LLM_MODEL_REASONING=deepseek-reasoner  # 真实性分析（可选）
-
-# 功能开关
+LLM_MODEL=deepseek-chat
+LLM_MODEL_REASONING=deepseek-reasoner
 AI_ENABLED=true
 ```
 
@@ -267,6 +265,8 @@ AI_ENABLED=true
 8. 主题：**只做浅色**（claude.ai 配色字体），不做深色。
 9. 推送流：切页不重载；仅滑到底部或点「刷新」时拉取新论文。
 10. 搜索：分页加载，每批最多 20 篇。
+11. 数据存储：论文在线获取（arXiv / OpenAlex / ACL Anthology / OpenReview），本地库只保存用户关心的论文；
+    不再做本地全量抓取与定时同步。
 
 **剩余待定（不阻塞当前版本，可后续再定）**
 - AI 辅助搜索的具体形态（关键词扩充 / 语义检索 / 结果总结）。

@@ -11,12 +11,14 @@
 
 - **滚动推送**：一屏一篇，无限下滑；每张卡片含论文配图、标题、摘要、元信息与「为何推荐」理由。
   在页面间切换不重载，只有滑到底部或点「刷新」才拉取新论文。
+- **多来源在线获取**：arXiv（按分类）与 ICLR / NeurIPS / ICML / CVPR / ACL / EMNLP 等顶会顶刊；
+  论文在线获取，本地只保存你关心过的（喜欢 / 收藏 / 文件夹 / 笔记 / AI 结果）。
 - **AI 能力**（OpenAI 兼容协议，默认 DeepSeek，按需点击触发）
   - 摘要翻译（中英切换，结果缓存）
   - 结构化解读：解决的问题 / 思路 / 结果 / 贡献 / 局限性
   - 实验可靠性分析：读取全文 PDF，从数据规模、基线公平性、指标、消融、显著性、可复现性等维度打分
   - 流式输出 + Markdown 渲染 + LaTeX 公式（KaTeX）
-- **搜索**：标题 / 摘要 / 作者全文检索（SQLite FTS5），分页加载，每批最多 20 篇。
+- **搜索**：在线搜索（arXiv + 顶会顶刊）或只搜个人库；分页加载，每批最多 20 篇。
 - **个人库**：喜欢 / 收藏 / 不感兴趣 / 笔记 / 自定义文件夹（多对多），支持导出 BibTeX、Markdown、JSON。
 - **推荐**：基于关注分类、时间窗口、行为偏好与随机探索，每条附带推荐理由；已看过的论文不重复出现。
 - **平台**：Web（浏览器）与桌面 App（独立窗口 + 系统托盘，macOS / Windows）。
@@ -26,7 +28,7 @@
 | 层 | 选型 |
 |---|---|
 | 后端 | Python + FastAPI + SQLAlchemy + SQLite（FTS5） |
-| 抓取 | arXiv 官方 API（Atom），PyMuPDF 解析 PDF，BeautifulSoup 抓配图 |
+| 在线源 | arXiv API、OpenAlex（顶会顶刊）、ACL Anthology、OpenReview；PyMuPDF 解析 PDF，BeautifulSoup 抓配图 |
 | AI | DeepSeek / 任意 OpenAI 兼容接口，SSE 流式输出 |
 | 前端 | Vue 3 + Vite + TypeScript，marked + KaTeX |
 | 桌面端 | pywebview + pystray + PyInstaller |
@@ -54,7 +56,7 @@ cd ../backend
 uv run python ../desktop/app.py
 ```
 
-首次启动若论文库为空会自动抓取一次 arXiv（默认 90 天、6 个分类，受 arXiv 限速影响需要几分钟到十几分钟）。
+推送与搜索走在线源（arXiv + 顶会顶刊），无需先抓取入库；本地库只保存你操作过的论文。
 
 ### 打包桌面应用
 
@@ -75,8 +77,10 @@ uv run python ../desktop/app.py
 | `HOST` / `PORT` | 本地服务地址，默认 `127.0.0.1:8000` |
 | `DATA_DIR` | 数据目录（SQLite、配图、PDF 缓存） |
 | `ARXIV_CATEGORIES` | 关注的 arXiv 分类 |
-| `SYNC_WINDOW_DAYS` | 保留的论文时间窗口（天） |
-| `SYNC_TIMES` / `SYNC_ON_START` | 定时抓取时间 / 启动时是否抓取 |
+| `VENUES` | 关注的顶会顶刊（iclr, neurips, icml, cvpr, acl, emnlp…） |
+| `FEED_WINDOW_DAYS` | arXiv 推送候选的时间窗口（天） |
+| `SOURCE_CACHE_MINUTES` | 在线源结果内存缓存时长 |
+| `OPENALEX_API_KEY` | 可选，提高 OpenAlex 配额 |
 | `LLM_BASE_URL` / `LLM_API_KEY` | OpenAI 兼容接口地址与密钥 |
 | `LLM_MODEL` / `LLM_MODEL_REASONING` | 默认模型 / 深度分析模型 |
 | `AI_ENABLED` | 是否启用 AI 功能 |
@@ -92,9 +96,8 @@ paper_reader/
 │   │   ├── db.py / models.py / schemas.py
 │   │   ├── api/               # HTTP 接口（按域拆分为 system/feed/papers/search/ai/folders/library）
 │   │   ├── repositories/      # 数据访问（papers / library / cache）
-│   │   ├── crawlers/arxiv.py  # arXiv API 客户端（纯请求与解析）
-│   │   ├── services/          # 业务编排（sync / search / feed / serializers / analyze / translate / llm / pdf / figures / export）
-│   │   └── scheduler.py       # 定时任务
+│   │   ├── crawlers/          # 在线源客户端（arXiv / OpenAlex / ACL Anthology / OpenReview / venues）
+│   │   ├── services/          # 业务编排（sources / library / search / feed / serializers / analyze / translate / llm / pdf / figures / export）
 │   ├── run.py                 # 本地启动入口
 │   └── pyproject.toml
 ├── web/                       # Vue 3 前端（推送流 / 搜索 / 库 / 状态）
@@ -113,4 +116,4 @@ paper_reader/
 
 - 数据全部保存在本机 `data/` 目录；删除该目录即可重置。
 - AI 评估（尤其是「实验可靠性」）是基于论文全文的模型推断，仅供参考，不等同于事实结论。
-- 抓取遵守 arXiv API 限速（每次请求间隔 ≥ 3 秒）。
+- 抓取遵守各源限速（arXiv 每次请求间隔 ≥ 3 秒）；在线源结果有内存缓存，避免频繁请求。

@@ -1,12 +1,12 @@
 """论文仓储：papers 表读写、FTS5 索引与检索。"""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
-from ..models import Analysis, Paper, Translation, utcnow
+from ..models import Analysis, Paper, Translation
 
 
 def as_utc(dt: datetime) -> datetime:
@@ -107,10 +107,32 @@ def local_search(db: Session, q: str, limit: int, offset: int) -> tuple[list[Pap
     return papers, total
 
 
-def candidates(db: Session, categories: list[str], window_days: int) -> list[Paper]:
-    """时间窗口 + 关注分类内的候选论文。"""
-    cutoff = utcnow() - timedelta(days=window_days)
-    stmt = select(Paper).where(Paper.published_at >= cutoff)
-    if categories:
-        stmt = stmt.where(Paper.primary_category.in_(categories))
-    return list(db.execute(stmt).scalars().all())
+def prune_unused(db: Session) -> int:
+    """删除本地库中用户不关心的论文（未喜欢/收藏/隐藏/笔记/加入文件夹的），保持本地库精简。"""
+    from ..models import FolderPaper, Interaction
+
+    keep: set[str] = set()
+    keep.update(
+        db.execute(
+            select(Interaction.paper_id).where(
+                (Interaction.liked.is_(True))
+                | (Interaction.saved.is_(True))
+                | (Interaction.hidden.is_(True))
+                | (Interaction.note.is_not(None) & (Interaction.note != ""))
+            )
+        ).scalars()
+    )
+    keep.update(db.execute(select(FolderPaper.paper_id)).scalars())
+    # 有 AI 分析/翻译缓存的论文也保留（用户已对其触发过 AI）
+    keep.update(db.execute(select(Analysis.paper_id)).scalars())
+    keep.update(db.execute(select(Translation.paper_id)).scalars())
+
+    all_ids = list(db.execute(select(Paper.id)).scalars())
+    to_delete = [pid for pid in all_ids if pid not in keep]
+    for i in range(0, len(to_delete), 200):
+        chunk = to_delete[i : i + 200]
+        db.execute(delete(Paper).where(Paper.id.in_(chunk)))
+    if to_delete:
+        db.commit()
+        rebuild_fts(db)
+    return len(to_delete)

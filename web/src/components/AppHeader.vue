@@ -3,36 +3,14 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { api } from '../api'
 
 const papers = ref(0)
-const syncing = ref(false)
 let timer: number | null = null
 
 async function refresh() {
   try {
     const st = await api.status()
     papers.value = st.papers
-    syncing.value = st.sync.running
   } catch {
     /* ignore */
-  }
-}
-
-async function sync() {
-  if (syncing.value) return
-  syncing.value = true
-  try {
-    await api.sync()
-    // 轮询直到抓取结束；不刷新页面，推送流由用户点「刷新」获取新论文
-    for (let i = 0; i < 300; i++) {
-      await new Promise((r) => setTimeout(r, 2000))
-      const st = await api.status()
-      papers.value = st.papers
-      if (!st.sync.running) break
-    }
-  } catch {
-    /* ignore */
-  } finally {
-    syncing.value = false
-    refresh()
   }
 }
 
@@ -59,10 +37,7 @@ onUnmounted(() => {
       <router-link to="/status">状态</router-link>
     </nav>
     <div class="right">
-      <span class="mono">{{ papers }} 篇</span>
-      <button class="btn" :disabled="syncing" @click="sync">
-        {{ syncing ? '同步中…' : '同步' }}
-      </button>
+      <span class="mono" title="本地库中保存的论文（喜欢 / 收藏 / 文件夹 / 笔记）">库 {{ papers }} 篇</span>
     </div>
   </header>
 </template>

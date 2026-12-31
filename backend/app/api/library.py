@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..repositories import library as library_repo
 from ..services import export as export_service
-from ..services.serializers import paper_card
+from ..services.serializers import orm_to_data, paper_card
 
 router = APIRouter(tags=["library"])
 
@@ -22,7 +22,7 @@ EXPORT_FORMATS = {
 @router.get("/library")
 def library(kind: str = "all", db: Session = Depends(get_db)):
     papers = library_repo.library_papers(db, kind)
-    return {"cards": [paper_card(db, p) for p in papers]}
+    return {"cards": [paper_card(db, orm_to_data(p)) for p in papers]}
 
 
 @router.get("/export")

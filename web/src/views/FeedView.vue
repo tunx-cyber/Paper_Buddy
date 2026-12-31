@@ -69,15 +69,6 @@ async function doRefresh() {
   observeSlides()
 }
 
-async function syncNow() {
-  message.value = '正在同步 arXiv…'
-  try {
-    await api.sync()
-  } catch (e) {
-    message.value = (e as Error).message
-  }
-}
-
 function observeSlides() {
   if (!observer || !scroller.value) return
   scroller.value.querySelectorAll('.slide[data-paper]').forEach((s) => {
@@ -153,7 +144,7 @@ onUnmounted(() => {
       </section>
       <section v-else-if="message" class="slide end">
         <p class="mono">&gt; {{ message }}</p>
-        <button v-if="!cards.length" class="btn primary" @click="syncNow">立即同步</button>
+        <button class="btn primary" @click="doRefresh">刷新</button>
       </section>
     </div>
     <button class="refresh-fab" :disabled="loading" title="换一批新论文（r）" @click="doRefresh">

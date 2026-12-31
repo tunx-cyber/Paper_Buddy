@@ -57,6 +57,7 @@ def parse_entry(entry) -> dict | None:
     return {
         "id": pid,
         "source": "arxiv",
+        "venue": "arXiv",
         "title": clean_text(entry.get("title", "")),
         "abstract": (entry.get("summary", "") or "").strip(),
         "abstract_clean": clean_text(entry.get("summary", "")),
@@ -90,6 +91,28 @@ def fetch_category(category: str, start: int = 0, page_size: int = PAGE_SIZE) ->
             "search_query": f"cat:{category}",
             "start": start,
             "max_results": page_size,
+            "sortBy": "submittedDate",
+            "sortOrder": "descending",
+        }
+    )
+    feed = feedparser.parse(xml)
+    return [d for d in (parse_entry(e) for e in feed.entries) if d]
+
+
+def fetch_recent_categories(
+    categories: list[str], start: int = 0, max_results: int = 30
+) -> list[dict]:
+    """一次请求抓取多个分类的最新论文（按提交时间倒序）。"""
+    import feedparser
+
+    if not categories:
+        return []
+    query = " OR ".join(f"cat:{c}" for c in categories)
+    xml = _query(
+        {
+            "search_query": query,
+            "start": start,
+            "max_results": max_results,
             "sortBy": "submittedDate",
             "sortOrder": "descending",
         }

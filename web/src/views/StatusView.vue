@@ -10,12 +10,6 @@ async function refresh() {
   status.value = await api.status()
 }
 
-async function sync() {
-  await api.sync()
-  message.value = '已开始同步，稍后自动刷新'
-  setTimeout(refresh, 2000)
-}
-
 async function resetSeen() {
   await api.resetSeen()
   message.value = '已重置「已看」记录，推送将从头开始'
@@ -30,35 +24,37 @@ onMounted(async () => {
 <template>
   <div class="page">
     <h1 class="page-title">状态与设置</h1>
-    <p class="mono hint">配置在项目根目录 <code>.env</code> 中修改（修改后重启服务生效）。</p>
+    <p class="mono hint">
+      论文在线获取，本地只保存你关心过的论文（喜欢 / 收藏 / 文件夹 / 笔记 / AI 结果）。
+      配置在项目根目录 <code>.env</code> 中修改（修改后重启服务生效）。
+    </p>
 
     <section v-if="status" class="panel">
       <div class="row">
-        <span class="label">论文库</span>
+        <span class="label">本地库</span>
         <span>{{ status.papers }} 篇</span>
       </div>
       <div class="row">
-        <span class="label">最新论文日期</span>
-        <span class="mono">{{ status.latest_published || '—' }}</span>
-      </div>
-      <div class="row">
-        <span class="label">关注分类</span>
+        <span class="label">arXiv 分类</span>
         <span class="mono">{{ status.categories.join(', ') }}</span>
       </div>
       <div class="row">
-        <span class="label">抓取窗口</span>
-        <span>{{ status.window_days }} 天</span>
+        <span class="label">顶会顶刊</span>
+        <span class="mono">{{ status.venues.join(', ') }}</span>
+      </div>
+      <div class="row">
+        <span class="label">arXiv 推送窗口</span>
+        <span>{{ status.feed_window_days }} 天</span>
+      </div>
+      <div class="row">
+        <span class="label">在线源缓存</span>
+        <span>{{ status.cache_size }} 条</span>
       </div>
       <div class="row">
         <span class="label">AI</span>
         <span>{{ status.ai_ready ? `已配置（${status.llm_model}）` : '未配置 LLM_API_KEY' }}</span>
       </div>
-      <div class="row">
-        <span class="label">同步状态</span>
-        <span class="mono">{{ status.sync.running ? '进行中' : '空闲' }} · {{ status.sync.message }}</span>
-      </div>
       <div class="panel-actions">
-        <button class="btn primary" @click="sync">立即同步</button>
         <button class="btn" @click="refresh">刷新状态</button>
         <button class="btn" @click="resetSeen">重置已看</button>
       </div>
@@ -83,6 +79,7 @@ onMounted(async () => {
 }
 .hint {
   margin-bottom: 20px;
+  line-height: 1.7;
 }
 .panel {
   background: var(--bg-card);

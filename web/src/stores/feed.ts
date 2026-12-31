@@ -17,7 +17,6 @@ export async function initFeed() {
     const [st, fl] = await Promise.all([api.status(), api.folders()])
     aiReady.value = st.ai_ready
     folders.value = fl.folders
-    if (st.papers === 0) message.value = '尚未抓取论文，请点击右上角「同步」按钮'
   } catch (e) {
     message.value = (e as Error).message
   }

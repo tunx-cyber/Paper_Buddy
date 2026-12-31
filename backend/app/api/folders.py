@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..repositories import library as library_repo
 from ..schemas import FolderIn, FolderPaperIn
-from .deps import paper_or_404
+from ..services import library as library_service
 
 router = APIRouter(prefix="/folders", tags=["folders"])
 
@@ -46,7 +46,10 @@ def delete_folder(fid: int, db: Session = Depends(get_db)):
 def add_to_folder(fid: int, body: FolderPaperIn, db: Session = Depends(get_db)):
     if not library_repo.get_folder(db, fid):
         raise HTTPException(404, "文件夹不存在")
-    paper_or_404(db, body.paper_id)
+    try:
+        library_service.ensure_from_payload(db, body.paper_id, body.paper)
+    except library_service.PaperNotStored as ex:
+        raise HTTPException(400, str(ex)) from ex
     library_repo.add_to_folder(db, fid, body.paper_id)
     return {"ok": True}
 

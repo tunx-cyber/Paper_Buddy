@@ -1,18 +1,31 @@
-"""论文配图：优先 arXiv HTML 的 Figure 1，失败则渲染 PDF 首页。结果缓存本地。"""
+"""论文配图：优先 arXiv HTML 的 Figure 1，失败则渲染 PDF 首页。结果缓存本地。
+
+接受 ORM Paper 或在线 dict。
+"""
 from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 from urllib.parse import urljoin
 
 from ..config import settings
-from ..models import Paper
 from . import pdf
 
 log = logging.getLogger("paperbuddy.figures")
 
 EXTS = ("png", "jpg", "jpeg", "webp")
 UA = {"User-Agent": "PaperBuddy/0.1 (local use)"}
+
+
+def _field(paper: Any, key: str, default: str = "") -> str:
+    if isinstance(paper, dict):
+        return paper.get(key) or default
+    return getattr(paper, key, None) or default
+
+
+def _safe(pid: str) -> str:
+    return pid.replace("/", "_").replace(":", "_")
 
 
 def cached(pid: str) -> Path | None:
@@ -23,12 +36,10 @@ def cached(pid: str) -> Path | None:
     return None
 
 
-def _safe(pid: str) -> str:
-    return pid.replace("/", "_")
-
-
 def _from_html(pid: str) -> Path | None:
-    """从 arXiv HTML 版本（LaTeXML）抓第一张 figure 的图。"""
+    """从 arXiv HTML 版本（LaTeXML）抓第一张 figure 的图（仅 arXiv 论文）。"""
+    if not pid or ":" in pid:
+        return None  # 非 arXiv 论文没有 arXiv HTML 版本
     import httpx
     from bs4 import BeautifulSoup
 
@@ -51,9 +62,13 @@ def _from_html(pid: str) -> Path | None:
                 return None
             ctype = ir.headers.get("content-type", "")
             if "svg" in ctype or src.lower().endswith(".svg"):
-                return None  # 浏览器端不好统一处理，退回 PDF 渲染
-            ext = "jpg" if "jpeg" in ctype or src.lower().endswith((".jpg", ".jpeg")) else (
-                "webp" if "webp" in ctype or src.lower().endswith(".webp") else "png"
+                return None  # 统一退回 PDF 渲染
+            ext = (
+                "jpg"
+                if "jpeg" in ctype or src.lower().endswith((".jpg", ".jpeg"))
+                else "webp"
+                if "webp" in ctype or src.lower().endswith(".webp")
+                else "png"
             )
             path = settings.fig_dir / f"{_safe(pid)}.{ext}"
             path.write_bytes(ir.content)
@@ -63,27 +78,29 @@ def _from_html(pid: str) -> Path | None:
         return None
 
 
-def _from_pdf(paper: Paper) -> Path | None:
+def _from_pdf(paper: Any) -> Path | None:
     import fitz
 
+    pid = _field(paper, "id")
     try:
         path = pdf.download_pdf(paper)
         doc = fitz.open(path)
         try:
             page = doc[0]
             pix = page.get_pixmap(matrix=fitz.Matrix(1.4, 1.4))
-            out = settings.fig_dir / f"{_safe(paper.id)}.png"
+            out = settings.fig_dir / f"{_safe(pid)}.png"
             pix.save(out)
             return out
         finally:
             doc.close()
     except Exception as e:  # noqa: BLE001
-        log.warning("pdf figure failed for %s: %s", paper.id, e)
+        log.warning("pdf figure failed for %s: %s", pid, e)
         return None
 
 
-def ensure(paper: Paper) -> Path | None:
-    hit = cached(paper.id)
+def ensure(paper: Any) -> Path | None:
+    pid = _field(paper, "id")
+    hit = cached(pid)
     if hit:
         return hit
-    return _from_html(paper.id) or _from_pdf(paper)
+    return _from_html(pid) or _from_pdf(paper)

@@ -38,11 +38,19 @@ def get_db():
         db.close()
 
 
+def _migrate(conn) -> None:
+    """轻量迁移：为已存在的表补充新增列。"""
+    cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(papers)")}
+    if "venue" not in cols:
+        conn.exec_driver_sql("ALTER TABLE papers ADD COLUMN venue VARCHAR(64)")
+
+
 def init_db() -> None:
     from . import models  # noqa: F401
 
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
+        _migrate(conn)
         conn.exec_driver_sql(
             """
             CREATE VIRTUAL TABLE IF NOT EXISTS papers_fts USING fts5(

@@ -6,6 +6,7 @@ export interface FolderRef {
 export interface Card {
   id: string
   source: string
+  venue?: string | null
   title: string
   abstract: string
   abstract_clean: string
@@ -33,12 +34,32 @@ export interface Status {
   papers: number
   latest_published: string | null
   categories: string[]
-  window_days: number
+  venues: string[]
+  feed_window_days: number
   ai_enabled: boolean
   ai_ready: boolean
   llm_model: string
-  sync: { running: boolean; fetched: number; new: number; updated: number; message: string }
+  cache_size: number
 }
+
+/** 请求里附带的最小论文数据（用于把在线卡片按需落库） */
+export type PaperPayload = Pick<
+  Card,
+  | 'id'
+  | 'title'
+  | 'abstract'
+  | 'abstract_clean'
+  | 'authors'
+  | 'categories'
+  | 'primary_category'
+  | 'comment'
+  | 'url'
+  | 'pdf_url'
+  | 'published_at'
+  | 'updated_at'
+  | 'source'
+  | 'venue'
+>
 
 export interface Folder {
   id: number

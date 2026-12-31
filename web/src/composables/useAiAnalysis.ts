@@ -1,5 +1,5 @@
 import { onUnmounted, ref } from 'vue'
-import { api, type Card } from '../api'
+import { api, paperPayload, type Card } from '../api'
 
 export type AiKind = 'glance' | 'credibility'
 
@@ -47,7 +47,8 @@ export function useAiAnalysis(getCard: () => Card, onChanged: (card: Card) => vo
 
     error.value = ''
     loading.value = kind
-    const cardId = getCard().id
+    const card = getCard()
+    const cardId = card.id
     const ctrl = new AbortController()
     abort = ctrl
 
@@ -69,6 +70,7 @@ export function useAiAnalysis(getCard: () => Card, onChanged: (card: Card) => vo
     await api.analyzeStream(
       cardId,
       kind,
+      paperPayload(card),
       {
         onStatus: (t) => (status.value = t),
         onDelta: (t) => {

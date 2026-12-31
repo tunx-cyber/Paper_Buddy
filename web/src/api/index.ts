@@ -3,6 +3,7 @@ import type {
   Card,
   FeedResponse,
   Folder,
+  PaperPayload,
   SearchResponse,
   Status,
   StreamHandlers,
@@ -12,21 +13,41 @@ export * from './types'
 
 const enc = encodeURIComponent
 
+/** 从卡片提取请求需要的最小论文数据 */
+export function paperPayload(c: Card): PaperPayload {
+  return {
+    id: c.id,
+    title: c.title,
+    abstract: c.abstract,
+    abstract_clean: c.abstract_clean,
+    authors: c.authors,
+    categories: c.categories,
+    primary_category: c.primary_category,
+    comment: c.comment,
+    url: c.url,
+    pdf_url: c.pdf_url,
+    published_at: c.published_at,
+    updated_at: c.updated_at,
+    source: c.source,
+    venue: c.venue,
+  }
+}
+
 export const api = {
   // ---- 系统 ----
   status: () => request<Status>('/api/status'),
-  sync: () => post<{ ok: boolean }>('/api/sync'),
   settings: () => request<Record<string, unknown>>('/api/settings'),
 
   // ---- 推送流 / 行为 ----
   feed: (n = 6) => request<FeedResponse>(`/api/feed?n=${n}`),
-  event: (paperId: string, kind: string) => post('/api/events', { paper_id: paperId, kind }),
+  event: (paperId: string, kind: string, paper?: PaperPayload) =>
+    post('/api/events', { paper_id: paperId, kind, paper }),
   resetSeen: () => post('/api/seen/reset'),
 
   // ---- 论文 ----
   paper: (paperId: string) => request<Card>(`/api/papers/${enc(paperId)}`),
-  note: (paperId: string, note: string) =>
-    post(`/api/papers/${enc(paperId)}/note`, { note }),
+  note: (paperId: string, note: string, paper?: PaperPayload) =>
+    post(`/api/papers/${enc(paperId)}/note`, { note, paper }),
 
   // ---- 搜索 ----
   search: (q: string, limit = 20, offset = 0, online = false) =>
@@ -35,23 +56,25 @@ export const api = {
     ),
 
   // ---- AI ----
-  translate: (paperId?: string, text?: string) =>
+  translate: (paperId?: string, text?: string, paper?: PaperPayload) =>
     post<{ text: string; cached?: boolean }>('/api/ai/translate', {
       paper_id: paperId,
       text,
       lang: 'zh',
+      paper,
     }),
-  analyze: (paperId: string, kind: 'glance' | 'credibility') =>
-    post<{ result: string; cached: boolean }>('/api/ai/analyze', { paper_id: paperId, kind }),
+  analyze: (paperId: string, kind: 'glance' | 'credibility', paper?: PaperPayload) =>
+    post<{ result: string; cached: boolean }>('/api/ai/analyze', { paper_id: paperId, kind, paper }),
   analyzeStream: (
     paperId: string,
     kind: 'glance' | 'credibility',
+    paper: PaperPayload | undefined,
     handlers: StreamHandlers,
     signal?: AbortSignal,
   ) =>
     streamSSE(
       '/api/ai/analyze/stream',
-      { paper_id: paperId, kind },
+      { paper_id: paperId, kind, paper },
       (ev) => {
         if (ev.type === 'status') handlers.onStatus?.(ev.text as string)
         else if (ev.type === 'delta') handlers.onDelta?.(ev.text as string)
@@ -68,8 +91,8 @@ export const api = {
   folders: () => request<{ folders: Folder[] }>('/api/folders'),
   createFolder: (name: string) => post<Folder>('/api/folders', { name }),
   deleteFolder: (id: number) => request(`/api/folders/${id}`, { method: 'DELETE' }),
-  addToFolder: (fid: number, paperId: string) =>
-    post(`/api/folders/${fid}/papers`, { paper_id: paperId }),
+  addToFolder: (fid: number, paperId: string, paper?: PaperPayload) =>
+    post(`/api/folders/${fid}/papers`, { paper_id: paperId, paper }),
   removeFromFolder: (fid: number, paperId: string) =>
     request(`/api/folders/${fid}/papers/${enc(paperId)}`, { method: 'DELETE' }),
 

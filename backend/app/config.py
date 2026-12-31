@@ -20,10 +20,12 @@ class Settings(BaseSettings):
     port: int = 8000
     data_dir: str = "./data"
 
+    # 在线论文源
     arxiv_categories: str = "cs.AI,cs.LG,cs.CL,cs.CV,cs.IR,cs.RO"
-    sync_window_days: int = 90
-    sync_times: str = "12:35,23:30"
-    sync_on_start: bool = True
+    venues: str = "iclr,neurips,icml,cvpr,acl,emnlp"
+    feed_window_days: int = 30          # arXiv 推送候选的时间窗口（天）
+    openalex_api_key: str = ""          # 可选：提高 OpenAlex 配额
+    source_cache_minutes: int = 30      # 在线源结果内存缓存时长
 
     llm_base_url: str = "https://api.deepseek.com"
     llm_api_key: str = ""
@@ -61,8 +63,8 @@ class Settings(BaseSettings):
         return [c.strip() for c in self.arxiv_categories.split(",") if c.strip()]
 
     @property
-    def sync_time_list(self) -> list[str]:
-        return [t.strip() for t in self.sync_times.split(",") if t.strip()]
+    def venue_list(self) -> list[str]:
+        return [v.strip().lower() for v in self.venues.split(",") if v.strip()]
 
     @property
     def ai_ready(self) -> bool:

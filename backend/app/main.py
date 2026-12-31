@@ -21,47 +21,28 @@ log = logging.getLogger("paperbuddy")
 # 前端产物随应用打包（冻结后位于 _MEIPASS/web/dist）
 DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 
-_scheduler_mod = None
-
-
 def _startup_tasks() -> None:
-    """后台线程：FTS 校验、定时任务、首次抓取。不阻塞 HTTP 服务就绪。"""
-    global _scheduler_mod
+    """后台线程：校验本地库 FTS 索引。不阻塞 HTTP 服务就绪。"""
     from .repositories import papers as papers_repo
 
     try:
         db = SessionLocal()
         try:
+            removed = papers_repo.prune_unused(db)
+            if removed:
+                log.info("pruned %s papers not in library", removed)
             if papers_repo.ensure_fts_synced(db):
                 log.info("FTS index rebuilt")
         finally:
             db.close()
     except Exception:  # noqa: BLE001
         log.exception("FTS check failed")
-
     try:
-        from . import scheduler as sched
+        from .services import sources
 
-        sched.start()
-        _scheduler_mod = sched
+        sources.feed_candidates(1)  # 预热在线源缓存（首次打开推送会更快）
     except Exception:  # noqa: BLE001
-        log.exception("scheduler start failed")
-
-    if settings.sync_on_start:
-        try:
-            db = SessionLocal()
-            try:
-                empty = papers_repo.count(db) == 0
-            finally:
-                db.close()
-            if empty:
-                from .services import sync as sync_service
-
-                if not sync_service.status().get("running"):
-                    log.info("empty library, starting initial arxiv sync")
-                    sync_service.sync()
-        except Exception:  # noqa: BLE001
-            log.exception("initial sync failed")
+        log.exception("source warmup failed")
 
 
 @asynccontextmanager
@@ -69,8 +50,6 @@ async def lifespan(_app: FastAPI):
     init_db()
     threading.Thread(target=_startup_tasks, daemon=True, name="startup").start()
     yield
-    if _scheduler_mod is not None:
-        _scheduler_mod.shutdown()
 
 
 app = FastAPI(title="Paper Buddy", version="0.1.0", lifespan=lifespan)

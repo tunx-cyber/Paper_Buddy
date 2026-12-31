@@ -1,4 +1,7 @@
-"""AI 接口：翻译、分析（非流式 / SSE 流式）。"""
+"""AI 接口：翻译、分析（非流式 / SSE 流式）。
+
+对在线卡片调用 AI 时，请求需附带 paper 数据；服务端会把该论文写入本地库后缓存结果。
+"""
 from __future__ import annotations
 
 import json
@@ -13,19 +16,29 @@ from ..db import get_db
 from ..repositories import cache as cache_repo
 from ..schemas import AnalyzeIn, TranslateIn
 from ..services import analyze as analyze_service
+from ..services import library as library_service
 from ..services import llm
 from ..services import translate as translate_service
-from .deps import paper_or_404
 
 router = APIRouter(prefix="/ai", tags=["ai"])
+
+
+def _ensure(db: Session, paper_id: str, payload):
+    try:
+        return library_service.ensure_from_payload(db, paper_id, payload)
+    except library_service.PaperNotStored as ex:
+        raise HTTPException(400, str(ex)) from ex
 
 
 @router.post("/translate")
 def ai_translate(body: TranslateIn, db: Session = Depends(get_db)):
     try:
         if body.paper_id:
-            paper = paper_or_404(db, body.paper_id)
-            return {"text": translate_service.translate_abstract(db, paper, body.lang), "cached": True}
+            paper = _ensure(db, body.paper_id, body.paper)
+            return {
+                "text": translate_service.translate_abstract(db, paper, body.lang),
+                "cached": True,
+            }
         if not body.text:
             raise HTTPException(400, "需要 paper_id 或 text")
         return {"text": translate_service.translate_text(body.text, body.lang)}
@@ -41,7 +54,7 @@ def ai_translate(body: TranslateIn, db: Session = Depends(get_db)):
 def ai_analyze(body: AnalyzeIn, db: Session = Depends(get_db)):
     if body.kind not in analyze_service.KINDS:
         raise HTTPException(400, "kind 必须为 glance 或 credibility")
-    paper = paper_or_404(db, body.paper_id)
+    paper = _ensure(db, body.paper_id, body.paper)
     cached = cache_repo.get_analysis(db, paper.id, body.kind)
     if cached:
         return {"result": cached, "cached": True}
@@ -58,15 +71,17 @@ def _sse(obj: dict) -> str:
 
 
 @router.post("/analyze/stream")
-def ai_analyze_stream(body: AnalyzeIn):
+def ai_analyze_stream(body: AnalyzeIn, db: Session = Depends(get_db)):
     """流式分析（SSE）：status / delta / done / error。"""
     if body.kind not in analyze_service.KINDS:
         raise HTTPException(400, "kind 必须为 glance 或 credibility")
     if not settings.ai_ready:
         raise HTTPException(503, "未配置 LLM_API_KEY 或已关闭 AI_ENABLED")
+    # 先确保论文已入库（同步执行，避免流开始后才发现缺数据）
+    paper = _ensure(db, body.paper_id, body.paper)
 
     def gen() -> Iterator[str]:
-        for event in analyze_service.stream_analyze(body.paper_id, body.kind):
+        for event in analyze_service.stream_analyze(paper.id, body.kind):
             yield _sse(event)
 
     return StreamingResponse(

@@ -13,12 +13,11 @@ backend/app/
 ├── db.py                # SQLAlchemy engine / SessionLocal / init_db（含 FTS5 建表）
 ├── models.py            # ORM 模型：Paper / Folder / FolderPaper / Interaction / Event / Translation / Analysis
 ├── schemas.py           # Pydantic 请求体模型
-├── scheduler.py         # APScheduler：按 SYNC_TIMES 调度 services.sync.sync
 │
 ├── api/                 # HTTP 层（只做参数校验、依赖注入、调用 service、组装响应）
 │   ├── __init__.py      # 汇总子路由，统一前缀 /api
 │   ├── deps.py          # 公共依赖：paper_or_404
-│   ├── system.py        # GET /status, POST /sync, GET /settings
+│   ├── system.py        # GET /status, GET /settings
 │   ├── feed.py          # GET /feed, POST /events, POST /seen/reset
 │   ├── papers.py        # GET /papers/{id}, GET /figure/{id}, POST /papers/{id}/note
 │   ├── search.py        # GET /search
@@ -27,12 +26,16 @@ backend/app/
 │   └── library.py       # GET /library, GET /export
 │
 ├── repositories/        # 数据访问层（只与 SQLAlchemy/SQLite 打交道，不发起外部请求）
-│   ├── papers.py        # 论文 upsert、FTS 索引/重建/检索、候选查询、计数
+│   ├── papers.py        # 论文入库/清理、FTS 索引/重建/检索、计数
 │   ├── library.py       # 交互（喜欢/收藏/隐藏/笔记）、事件、文件夹、库视图查询
 │   └── cache.py         # 翻译与 AI 分析结果缓存
 │
-├── crawlers/            # 外部数据源客户端（纯网络 + 解析，不碰数据库）
-│   └── arxiv.py         # arXiv API：限速、分类分页抓取、相关性搜索、Atom → dict
+├── crawlers/            # 在线数据源客户端（纯网络 + 解析，不碰数据库）
+│   ├── arxiv.py         # arXiv API：多分类最新论文、相关性搜索
+│   ├── openalex.py      # OpenAlex：顶会顶刊（按 source id）近期论文与跨会议搜索
+│   ├── acl_anthology.py # ACL Anthology：会议卷 BibTeX 解析 + 摘要按需抓取
+│   ├── openreview.py    # OpenReview API（403 时由上层降级）
+│   └── venues.py        # 场馆注册表（短名 → 各源标识）
 │
 └── services/            # 业务编排层
     ├── sync.py          # 抓取编排（crawler + repository）与同步状态
@@ -59,12 +62,18 @@ api ──► services ──► repositories ──► models/db
 - 禁止 `repositories` 调用 `services`/`api`；禁止 `crawlers` 依赖数据库。
 - 延迟导入重依赖（`openai`、`fitz`、`bs4`、`feedparser`、`httpx`）以保持启动速度。
 
+### 存储策略
+
+- **在线浏览不落库**：`papers` 表只保存用户关心过的论文（喜欢 / 收藏 / 不感兴趣 / 笔记 / 文件夹 / AI 触发）。
+- 在线卡片数据在 `services/sources.py` 内存缓存（默认 30 分钟）与最近卡片表（供配图按 id 查找）。
+- 启动时 `repositories.papers.prune_unused()` 清理未被关心的论文，保持本地库精简。
+
 ### 关键流程
 
-- **抓取**：`scheduler` / `POST /api/sync` → `services.sync.sync()` → `crawlers.arxiv.fetch_category()` → `repositories.papers.upsert()` + `index_paper()`。
-- **推送**：`GET /api/feed` → `services.feed.pick()`（排除已看/已隐藏，按时间衰减 + 分类偏好 + 随机探索打分）→ `serializers.paper_card()`。
-- **搜索**：`GET /api/search?online=true|false` → `services.search.search()`（在线 arXiv 结果写入本地库并建索引 / 本地 FTS5，失败自动降级）。
-- **AI**：`POST /api/ai/analyze/stream` → `services.analyze.stream_analyze()`（生成 `status/delta/done/error` 事件）→ SSE；结果写入 `repositories.cache`。
+- **推送**：`GET /api/feed` → `services.feed.pick()` → `services.sources.feed_candidates()`（并行抓 arXiv + 各顶会顶刊，合并去重缓存）→ 排除已看/已隐藏，打分并给出理由 → `serializers.paper_card()`（不写 papers 表）。
+- **搜索**：`GET /api/search?online=true|false` → `services.search.search()`（在线：arXiv + OpenAlex 交错合并；线下：本地库 FTS5）。
+- **落库**：`POST /api/events`（like/save/hide）、文件夹添加、笔记、AI 请求都会携带 `paper` 数据 → `services.library.ensure_from_payload()` 按需入库。
+- **AI**：`POST /api/ai/analyze/stream` → 先确保论文入库 → `services.analyze.stream_analyze()` 产出 `status/delta/done/error` → SSE；结果写入 `repositories.cache`。
 
 ## 前端（`web/src`）
 

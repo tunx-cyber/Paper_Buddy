@@ -18,6 +18,7 @@ class Paper(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # arXiv id, e.g. 2501.01234v1 stripped to 2501.01234
     source: Mapped[str] = mapped_column(String(32), default="arxiv")
+    venue: Mapped[str | None] = mapped_column(String(64), nullable=True)
     title: Mapped[str] = mapped_column(Text)
     abstract: Mapped[str] = mapped_column(Text)          # raw abstract (may contain LaTeX)
     abstract_clean: Mapped[str] = mapped_column(Text)    # cleaned plain text

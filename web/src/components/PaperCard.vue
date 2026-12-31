@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, type Card, type Folder } from '../api'
+import { api, paperPayload, type Card, type Folder } from '../api'
 import { renderMarkdown } from '../lib/markdown'
 import { useAiAnalysis } from '../composables/useAiAnalysis'
 import AiPanel from './AiPanel.vue'
@@ -60,7 +60,7 @@ async function toggle(kind: 'like' | 'save' | 'hide') {
   c.value[m.field] = !cur
   emit('changed', { ...c.value })
   try {
-    await api.event(c.value.id, cur ? m.off : m.on)
+    await api.event(c.value.id, cur ? m.off : m.on, paperPayload(c.value))
   } catch (e) {
     c.value[m.field] = cur
     actionError.value = (e as Error).message
@@ -75,7 +75,7 @@ async function translate() {
   translateLoading.value = true
   actionError.value = ''
   try {
-    const r = await api.translate(c.value.id)
+    const r = await api.translate(c.value.id, undefined, paperPayload(c.value))
     c.value.abstract_zh = r.text
     showZh.value = true
     emit('changed', { ...c.value })
@@ -89,7 +89,7 @@ async function translate() {
 async function saveNote() {
   actionError.value = ''
   try {
-    await api.note(c.value.id, noteDraft.value)
+    await api.note(c.value.id, noteDraft.value, paperPayload(c.value))
     c.value.note = noteDraft.value.trim() || null
     emit('changed', { ...c.value })
     showNote.value = false
@@ -103,7 +103,7 @@ async function toggleFolder(f: Folder) {
   actionError.value = ''
   try {
     if (has) await api.removeFromFolder(f.id, c.value.id)
-    else await api.addToFolder(f.id, c.value.id)
+    else await api.addToFolder(f.id, c.value.id, paperPayload(c.value))
     c.value.folders = has
       ? c.value.folders.filter((x) => x.id !== f.id)
       : [...c.value.folders, { id: f.id, name: f.name }]
@@ -127,7 +127,7 @@ async function copyLink() {
     <div class="card-head">
       <div class="chips">
         <span v-if="c.reason" class="chip accent">&gt; {{ c.reason }}</span>
-        <span v-if="c.primary_category" class="chip">{{ c.primary_category }}</span>
+        <span v-if="c.venue || c.primary_category" class="chip">{{ c.venue || c.primary_category }}</span>
         <span class="chip">{{ date }}</span>
         <span v-if="c.liked" class="chip accent">♥ 喜欢</span>
         <span v-if="c.saved" class="chip accent">★ 收藏</span>
@@ -143,7 +143,7 @@ async function copyLink() {
     </div>
 
     <h1 class="title">{{ c.title }}</h1>
-    <p class="meta mono">{{ authors }} · arXiv:{{ c.id }}</p>
+    <p class="meta mono">{{ authors }} · {{ c.id }}</p>
 
     <div class="abstract">
       <p v-if="showZh && c.abstract_zh">{{ c.abstract_zh }}</p>
