@@ -16,7 +16,6 @@ from ..crawlers import acl_anthology, arxiv, openalex, openreview, venues
 
 log = logging.getLogger("paperbuddy.sources")
 
-_CACHE_TTL = settings.source_cache_minutes * 60
 _lock = threading.Lock()
 _cache: dict[str, tuple[float, list[dict], bool]] = {}
 # 最近返回给前端的论文（供配图按 id 查找、避免重复请求）
@@ -48,7 +47,7 @@ def _fetch(src: str, arg: str, page: int, per_page: int) -> tuple[list[dict], bo
     """单个源的一页结果（带内存缓存）。src: arxiv | venue。"""
     key = f"{src}:{arg}:{page}:{per_page}"
     hit = _cache.get(key)
-    if hit and time.time() - hit[0] < _CACHE_TTL:
+    if hit and time.time() - hit[0] < settings.source_cache_minutes * 60:
         return hit[1], hit[2]
     papers: list[dict] = []
     has_more = False
@@ -194,3 +193,8 @@ def enrich(papers: list[dict], max_fetch: int = 6) -> None:
 
 def cache_size() -> int:
     return len(_cache)
+
+
+def clear_cache() -> None:
+    with _lock:
+        _cache.clear()

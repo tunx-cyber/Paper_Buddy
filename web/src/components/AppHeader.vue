@@ -35,6 +35,7 @@ onUnmounted(() => {
       <router-link to="/search">搜索</router-link>
       <router-link to="/library">库</router-link>
       <router-link to="/status">状态</router-link>
+      <router-link to="/settings">设置</router-link>
     </nav>
     <div class="right">
       <span class="mono" title="本地库中保存的论文（喜欢 / 收藏 / 文件夹 / 笔记）">库 {{ papers }} 篇</span>

@@ -63,3 +63,19 @@ class LlmSettingsIn(BaseModel):
     base_url: str | None = None
     model: str | None = None
     reasoning_model: str | None = None
+
+
+class SourceSettingsIn(BaseModel):
+    arxiv_categories: str | None = None
+    venues: str | None = None
+    feed_window_days: int | None = None
+    source_cache_minutes: int | None = None
+
+
+class DataDirIn(BaseModel):
+    path: str
+    migrate: bool = True
+
+
+class ClearCacheIn(BaseModel):
+    what: str = "all"  # all | figures | pdfs

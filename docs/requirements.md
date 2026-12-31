@@ -200,6 +200,11 @@ GET  /api/library?kind=all|liked|saved|note|hidden|folder:{id}
 GET  /api/export?kind=&format=bibtex|markdown|json
 GET  /api/status                   # 本地库规模、源配置、AI 状态
 GET  /api/settings                 # 当前配置（不含密钥）
+PUT  /api/settings/llm             # 修改 AI 配置（写入 .env，立即生效）
+PUT  /api/settings/sources         # 修改论文源配置（写入 .env，立即生效并清空缓存）
+PUT  /api/settings/data-dir        # 修改数据目录（可迁移现有数据，重启后生效）
+POST /api/system/clear-cache       # 清理配图 / PDF 缓存
+POST /api/system/quit              # 退出桌面应用（仅桌面端）
 ```
 
 ---

@@ -40,6 +40,7 @@ export interface Status {
   ai_ready: boolean
   llm_model: string
   cache_size: number
+  desktop: boolean
 }
 
 /** 请求里附带的最小论文数据（用于把在线卡片按需落库） */

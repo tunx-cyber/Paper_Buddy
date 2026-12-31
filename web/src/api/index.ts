@@ -43,6 +43,27 @@ export const api = {
     model?: string
     reasoning_model?: string
   }) => put<{ updated: string[]; ai_ready: boolean }>('/api/settings/llm', body),
+  saveSourceSettings: (body: {
+    arxiv_categories?: string
+    venues?: string
+    feed_window_days?: number
+    source_cache_minutes?: number
+  }) =>
+    put<{
+      updated: string[]
+      categories: string[]
+      venues: string[]
+      feed_window_days: number
+      source_cache_minutes: number
+    }>('/api/settings/sources', body),
+  saveDataDir: (path: string, migrate: boolean) =>
+    put<{ changed: boolean; data_dir: string; requires_restart: boolean }>(
+      '/api/settings/data-dir',
+      { path, migrate },
+    ),
+  clearCache: (what: 'all' | 'figures' | 'pdfs') =>
+    post<{ figures: number; pdfs: number }>('/api/system/clear-cache', { what }),
+  quitApp: () => post<{ ok: boolean }>('/api/system/quit'),
 
   // ---- 推送流 / 行为 ----
   feed: (n = 6) => request<FeedResponse>(`/api/feed?n=${n}`),

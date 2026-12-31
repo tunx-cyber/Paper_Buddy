@@ -22,6 +22,8 @@
 - **搜索**：在线搜索（arXiv + 顶会顶刊）或只搜个人库；分页加载，每批最多 20 篇。
 - **个人库**：喜欢 / 收藏 / 不感兴趣 / 笔记 / 自定义文件夹（多对多），支持导出 BibTeX、Markdown、JSON。
 - **推荐**：基于关注分类、时间窗口、行为偏好与随机探索，每条附带推荐理由；已看过的论文不重复出现。
+- **设置页**：AI 配置（API Key / 模型，保存即生效）、论文源（arXiv 分类、顶会顶刊、时间窗口、缓存）、
+  数据目录（支持迁移现有数据）、缓存清理、退出应用。
 - **平台**：Web（浏览器）与桌面 App（独立窗口 + 系统托盘，macOS / Windows）。
 
 ## 技术栈
@@ -82,7 +84,8 @@ uv run python ../desktop/paperbuddy_desktop.py
    - **Windows**：解压后运行 `Paper Buddy.exe`；SmartScreen 提示时点「更多信息 → 仍要运行」。
    - 首次启动会在用户数据目录生成 `data/` 与 `.env`
      （macOS：`~/Library/Application Support/Paper Buddy/`，Windows：`%APPDATA%\Paper Buddy\`）。
-   - 打开应用后在「状态」页底部填入自己的 LLM API Key（默认 DeepSeek，也支持任意 OpenAI 兼容接口），保存即生效。
+   - 打开应用后在「设置」页填入自己的 LLM API Key（默认 DeepSeek，也支持任意 OpenAI 兼容接口），保存即生效；
+     数据目录、论文源等也都在「设置」页修改。
 
 ## 配置
 
