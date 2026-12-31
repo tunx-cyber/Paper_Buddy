@@ -74,7 +74,7 @@ def start_server(port: int) -> None:
     threading.Thread(target=server.run, daemon=True, name="uvicorn").start()
 
 
-def wait_ready(port: int, timeout: float = 30.0) -> bool:
+def wait_ready(port: int, timeout: float = 60.0) -> bool:
     deadline = time.time() + timeout
     url = f"http://127.0.0.1:{port}/api/status"
     while time.time() < deadline:
@@ -83,7 +83,7 @@ def wait_ready(port: int, timeout: float = 30.0) -> bool:
                 if r.status == 200:
                     return True
         except Exception:  # noqa: BLE001
-            time.sleep(0.3)
+            time.sleep(0.1)
     return False
 
 
@@ -117,24 +117,43 @@ def make_tray_icon(url: str):
     )
 
 
-def main() -> None:
-    from app.config import settings
+SPLASH_HTML = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Paper Buddy</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { background: #FAF9F5; color: #141413; display: flex; align-items: center; justify-content: center;
+         font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif; }
+  .wrap { text-align: center; }
+  .mark { font-family: ui-monospace, Menlo, monospace; color: #D97757; font-size: 22px; margin-bottom: 10px; }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 500; font-size: 28px; margin: 0 0 8px; }
+  p { color: #5C5C57; font-size: 14px; margin: 0; }
+</style></head>
+<body><div class="wrap">
+  <div class="mark">&gt;_</div>
+  <h1>Paper Buddy</h1>
+  <p>正在启动本地服务…</p>
+</div></body></html>"""
 
-    port = pick_port(int(os.environ.get("PORT", settings.port)))
+ERROR_HTML = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Paper Buddy</title></head>
+<body style="font-family:-apple-system,sans-serif;background:#FAF9F5;color:#141413;padding:48px">
+  <h1 style="font-family:Georgia,serif;font-weight:500">本地服务启动超时</h1>
+  <p style="color:#5C5C57">请稍等片刻后刷新，或手动在浏览器打开 <a href="{url}">{url}</a>。</p>
+</body></html>"""
+
+
+def main() -> None:
+    port = pick_port(int(os.environ.get("PORT") or 8000))
     url = f"http://127.0.0.1:{port}"
     print(f"[{APP_NAME}] starting server on {url}")
+    # 先起服务（后台线程），与 GUI 初始化并行，不在窗口出现前干等
     start_server(port)
-    if not wait_ready(port):
-        print(f"[{APP_NAME}] server did not become ready, opening browser anyway")
-    print(f"[{APP_NAME}] ready: {url}")
 
-    webview = None
     try:
-        import webview  # noqa: F811
+        import webview
     except Exception as e:  # noqa: BLE001
         print(f"[{APP_NAME}] 缺少桌面依赖 pywebview（{e}）。请先执行：cd backend && uv sync")
-
-    if webview is None:
+        wait_ready(port)
         webbrowser.open(url)
         _wait_forever()
         return
@@ -147,10 +166,24 @@ def main() -> None:
                 tray.run_detached()
             else:
                 threading.Thread(target=tray.run, daemon=True).start()
-        webview.create_window(APP_NAME, url, width=1240, height=880, min_size=(900, 620))
-        webview.start()
+
+        # 立刻显示窗口（启动画面），服务就绪后再切换到正式页面
+        window = webview.create_window(
+            APP_NAME, html=SPLASH_HTML, width=1240, height=880, min_size=(900, 620)
+        )
+
+        def after_gui() -> None:
+            if wait_ready(port):
+                window.load_url(url)
+                print(f"[{APP_NAME}] ready: {url}")
+            else:
+                window.load_html(ERROR_HTML.replace("{url}", url))
+                print(f"[{APP_NAME}] server did not become ready in time")
+
+        webview.start(after_gui)
     except Exception as e:  # noqa: BLE001
         print(f"[{APP_NAME}] 窗口启动失败（{e}），已改用浏览器打开")
+        wait_ready(port)
         webbrowser.open(url)
         _wait_forever()
 

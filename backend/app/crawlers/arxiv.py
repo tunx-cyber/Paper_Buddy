@@ -10,8 +10,6 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-import feedparser
-import httpx
 from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
@@ -82,6 +80,8 @@ def _fetch(cat: str, start: int) -> str:
     wait = MIN_INTERVAL - (time.time() - _last_request)
     if wait > 0:
         time.sleep(wait)
+    import httpx
+
     params = {
         "search_query": f"cat:{cat}",
         "start": start,
@@ -144,6 +144,8 @@ def sync(categories: list[str] | None = None, window_days: int | None = None) ->
         for cat in cats:
             start = 0
             while True:
+                import feedparser
+
                 xml = _fetch(cat, start)
                 feed = feedparser.parse(xml)
                 entries = feed.entries

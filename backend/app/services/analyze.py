@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Analysis, Paper
-from . import llm, pdf
+from . import llm
 
 GLANCE_SYS = """你是一名计算机领域的资深研究者。阅读论文摘要/正文，输出结构化中文解读，使用 Markdown：
 ## 一句话总结
@@ -83,6 +83,8 @@ def model_label(kind: str) -> str:
 
 def prepare(paper: Paper, kind: str) -> tuple[list[dict], str, str]:
     """构造 LLM 输入。返回 (messages, model, 阶段提示)。可能触发 PDF 下载/解析。"""
+    from . import pdf  # 延迟导入 PyMuPDF
+
     if kind == "credibility":
         full_text = pdf.extract_text(paper)
         return (
@@ -103,6 +105,10 @@ def run_analyze(db: Session, paper: Paper, kind: str) -> str:
     cached = get_analysis(db, paper.id, kind)
     if cached:
         return cached
+    from . import pdf  # 延迟导入 PyMuPDF
+
+    from . import pdf
+
     if kind == "credibility":
         full_text = pdf.extract_text(paper)
         messages = credibility_messages(paper, full_text)

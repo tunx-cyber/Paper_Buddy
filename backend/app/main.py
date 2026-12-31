@@ -12,10 +12,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 
-from . import scheduler
 from .api.routes import router
 from .config import settings
-from .crawlers import arxiv
 from .db import SessionLocal, init_db
 from .models import Paper
 
@@ -43,22 +41,47 @@ def _ensure_fts() -> None:
         db.close()
 
 
+_scheduler_mod = None
+
+
+def _startup_tasks() -> None:
+    """后台线程：FTS 校验、定时任务、首次抓取。不阻塞 HTTP 服务就绪。"""
+    global _scheduler_mod
+    try:
+        _ensure_fts()
+    except Exception:  # noqa: BLE001
+        log.exception("FTS check failed")
+    try:
+        from . import scheduler as sched
+
+        sched.start()
+        _scheduler_mod = sched
+    except Exception:  # noqa: BLE001
+        log.exception("scheduler start failed")
+    if settings.sync_on_start:
+        try:
+            db = SessionLocal()
+            try:
+                empty = db.execute(select(func.count()).select_from(Paper)).scalar_one() == 0
+            finally:
+                db.close()
+            if empty:
+                from .crawlers import arxiv
+
+                if not arxiv.status().get("running"):
+                    log.info("empty library, starting initial arxiv sync")
+                    arxiv.sync()
+        except Exception:  # noqa: BLE001
+            log.exception("initial sync failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    _ensure_fts()
-    scheduler.start()
-    if settings.sync_on_start:
-        db = SessionLocal()
-        try:
-            empty = db.execute(select(func.count()).select_from(Paper)).scalar_one() == 0
-        finally:
-            db.close()
-        if empty and not arxiv.status().get("running"):
-            log.info("empty library, starting initial arxiv sync")
-            threading.Thread(target=arxiv.sync, daemon=True).start()
+    threading.Thread(target=_startup_tasks, daemon=True, name="startup").start()
     yield
-    scheduler.shutdown()
+    if _scheduler_mod is not None:
+        _scheduler_mod.shutdown()
 
 
 app = FastAPI(title="Paper Buddy", version="0.1.0", lifespan=lifespan)

@@ -5,10 +5,6 @@ import logging
 from pathlib import Path
 from urllib.parse import urljoin
 
-import fitz
-import httpx
-from bs4 import BeautifulSoup
-
 from ..config import settings
 from ..models import Paper
 from . import pdf
@@ -33,6 +29,9 @@ def _safe(pid: str) -> str:
 
 def _from_html(pid: str) -> Path | None:
     """从 arXiv HTML 版本（LaTeXML）抓第一张 figure 的图。"""
+    import httpx
+    from bs4 import BeautifulSoup
+
     try:
         with httpx.Client(timeout=30, follow_redirects=True, headers=UA) as c:
             r = c.get(f"https://arxiv.org/html/{pid}")
@@ -65,6 +64,8 @@ def _from_html(pid: str) -> Path | None:
 
 
 def _from_pdf(paper: Paper) -> Path | None:
+    import fitz
+
     try:
         path = pdf.download_pdf(paper)
         doc = fitz.open(path)
