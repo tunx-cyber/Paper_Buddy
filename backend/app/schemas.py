@@ -56,3 +56,10 @@ class FolderPaperIn(BaseModel):
 class NoteIn(BaseModel):
     note: str
     paper: PaperIn | None = None
+
+
+class LlmSettingsIn(BaseModel):
+    api_key: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    reasoning_model: str | None = None

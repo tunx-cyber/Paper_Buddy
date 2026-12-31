@@ -54,7 +54,7 @@ npm run dev                   # 或开发模式 http://localhost:5173
 
 # 4. 桌面端
 cd ../backend
-uv run python ../desktop/app.py
+uv run python ../desktop/paperbuddy_desktop.py
 ```
 
 推送与搜索走在线源（arXiv + 顶会顶刊），无需先抓取入库；本地库只保存你操作过的论文。
@@ -63,11 +63,26 @@ uv run python ../desktop/app.py
 
 ```bash
 # macOS
-./desktop/build_macos.sh      # 产出 backend/dist/Paper Buddy.app
+./desktop/build_macos.sh      # 产出 release/PaperBuddy-macOS-<arch>.zip（内含 Paper Buddy.app）
 
 # Windows（PowerShell）
-.\desktop\build_windows.ps1   # 产出 backend\dist\Paper Buddy\Paper Buddy.exe
+.\desktop\build_windows.ps1   # 产出 release\PaperBuddy-Windows-x64.zip
 ```
+
+打包产物自带 Python 运行时、后端、前端与全部依赖，**使用者下载解压即可运行，无需安装 Python / Node 等任何依赖**。
+
+## 发布与分发
+
+1. 在本地或 CI 构建：推送 `v*` 标签（如 `git tag v0.1.0 && git push --tags`）时，
+   `.github/workflows/release.yml` 会自动在 macOS 与 Windows runner 上构建，并把两个 zip 上传到 GitHub Release。
+2. 也可以本地构建后把 `release/` 下的 zip 手动上传到 Release / 网盘。
+3. 使用者说明：
+   - **macOS**：解压得到 `Paper Buddy.app`，拖入「应用程序」。应用未做 Apple 公证，首次打开请**右键 → 打开**
+     （或执行 `xattr -dr com.apple.quarantine "/Applications/Paper Buddy.app"`）。
+   - **Windows**：解压后运行 `Paper Buddy.exe`；SmartScreen 提示时点「更多信息 → 仍要运行」。
+   - 首次启动会在用户数据目录生成 `data/` 与 `.env`
+     （macOS：`~/Library/Application Support/Paper Buddy/`，Windows：`%APPDATA%\Paper Buddy\`）。
+   - 打开应用后在「状态」页底部填入自己的 LLM API Key（默认 DeepSeek，也支持任意 OpenAI 兼容接口），保存即生效。
 
 ## 配置
 

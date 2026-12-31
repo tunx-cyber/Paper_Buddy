@@ -1,4 +1,4 @@
-import { post, request, streamSSE } from './http'
+import { post, put, request, streamSSE } from './http'
 import type {
   Card,
   FeedResponse,
@@ -37,6 +37,12 @@ export const api = {
   // ---- 系统 ----
   status: () => request<Status>('/api/status'),
   settings: () => request<Record<string, unknown>>('/api/settings'),
+  saveLlmSettings: (body: {
+    api_key?: string
+    base_url?: string
+    model?: string
+    reasoning_model?: string
+  }) => put<{ updated: string[]; ai_ready: boolean }>('/api/settings/llm', body),
 
   // ---- 推送流 / 行为 ----
   feed: (n = 6) => request<FeedResponse>(`/api/feed?n=${n}`),

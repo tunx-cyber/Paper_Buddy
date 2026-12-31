@@ -104,7 +104,7 @@ web/src/
     └── StatusView.vue               # 状态与配置展示
 ```
 
-## 桌面端（`desktop/app.py`）
+## 桌面端（`desktop/paperbuddy_desktop.py`）
 
 - 后台线程启动 uvicorn（仅 `127.0.0.1`），主线程用 pywebview 创建窗口，先显示启动画面，服务就绪后 `load_url` 切换到前端。
 - 系统托盘（macOS 用 `run_detached`，其它平台后台线程）提供打开窗口 / 退出。

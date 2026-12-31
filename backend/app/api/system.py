@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..repositories import papers as papers_repo
-from ..services import sources
+from ..schemas import LlmSettingsIn
+from ..services import appconfig, sources
 
 router = APIRouter(tags=["system"])
 
@@ -28,6 +29,16 @@ def status(db: Session = Depends(get_db)):
     }
 
 
+@router.put("/settings/llm")
+def update_llm(body: LlmSettingsIn):
+    return appconfig.update_llm_settings(
+        api_key=body.api_key,
+        base_url=body.base_url,
+        model=body.model,
+        reasoning_model=body.reasoning_model,
+    )
+
+
 @router.get("/settings")
 def get_settings():
     return {
@@ -37,6 +48,7 @@ def get_settings():
         "source_cache_minutes": settings.source_cache_minutes,
         "ai_enabled": settings.ai_enabled,
         "ai_ready": settings.ai_ready,
+        "llm_key_set": bool(settings.llm_api_key),
         "llm_base_url": settings.llm_base_url,
         "llm_model": settings.llm_model,
         "llm_model_reasoning": settings.llm_model_reasoning,

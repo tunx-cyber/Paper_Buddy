@@ -24,6 +24,12 @@ export const post = <T>(url: string, body?: unknown): Promise<T> =>
     body: body === undefined ? undefined : JSON.stringify(body),
   })
 
+export const put = <T>(url: string, body?: unknown): Promise<T> =>
+  request<T>(url, {
+    method: 'PUT',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
 /** 通过 fetch 读取 text/event-stream 响应，逐事件回调（data: <json>\n\n）。 */
 export async function streamSSE(
   url: string,

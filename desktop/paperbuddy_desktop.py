@@ -66,12 +66,53 @@ def pick_port(preferred: int) -> int:
 def start_server(port: int) -> None:
     import uvicorn
 
+    # 直接导入应用对象：便于 PyInstaller 静态分析打包全部后端模块
+    from app.main import app as fastapi_app
+
     os.environ.setdefault("PAPERBUDDY_DESKTOP", "1")
     config = uvicorn.Config(
-        "app.main:app", host="127.0.0.1", port=port, log_level="info", access_log=False
+        fastapi_app, host="127.0.0.1", port=port, log_level="info", access_log=False
     )
     server = uvicorn.Server(config)
     threading.Thread(target=server.run, daemon=True, name="uvicorn").start()
+
+
+DEFAULT_ENV = """# Paper Buddy 配置（也可在应用「状态」页的 AI 配置中填写）
+HOST=127.0.0.1
+PORT=8000
+DATA_DIR=./data
+
+ARXIV_CATEGORIES=cs.AI,cs.LG,cs.CL,cs.CV,cs.IR,cs.RO
+VENUES=iclr,neurips,icml,cvpr,acl,emnlp
+FEED_WINDOW_DAYS=30
+SOURCE_CACHE_MINUTES=30
+OPENALEX_API_KEY=
+
+LLM_BASE_URL=https://api.deepseek.com
+LLM_API_KEY=
+LLM_MODEL=deepseek-chat
+LLM_MODEL_REASONING=deepseek-reasoner
+AI_ENABLED=true
+"""
+
+
+def ensure_env_file() -> None:
+    """首次运行：在用户数据目录生成默认 .env，方便后续配置。"""
+    home = Path(os.environ.get("PAPERBUDDY_HOME") or ROOT)
+    env_file = home / ".env"
+    if env_file.exists():
+        return
+    try:
+        template = ROOT / ".env.example"
+        content = (
+            template.read_text(encoding="utf-8")
+            if template.is_file()
+            else DEFAULT_ENV
+        )
+        env_file.write_text(content, encoding="utf-8")
+        print(f"[{APP_NAME}] 已创建配置文件 {env_file}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[{APP_NAME}] 创建 .env 失败: {e}")
 
 
 def wait_ready(port: int, timeout: float = 60.0) -> bool:
@@ -143,6 +184,7 @@ ERROR_HTML = """<!doctype html>
 
 
 def main() -> None:
+    ensure_env_file()
     port = pick_port(int(os.environ.get("PORT") or 8000))
     url = f"http://127.0.0.1:{port}"
     print(f"[{APP_NAME}] starting server on {url}")

@@ -9,3 +9,7 @@ web/dist/
 desktop/build/
 desktop/dist/
 .DS_Store
+release/
+backend/build/
+backend/dist/
+*.spec
