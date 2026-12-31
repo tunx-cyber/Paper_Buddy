@@ -1,76 +1,44 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted } from 'vue'
 import PaperCard from '../components/PaperCard.vue'
-import { api, type Card, type Folder } from '../api'
-
-const PAGE_SIZE = 20
-
-const q = ref('')
-const queried = ref('')
-const cards = ref<Card[]>([])
-const total = ref(0)
-const hasMore = ref(false)
-const folders = ref<Folder[]>([])
-const searched = ref(false)
-const loading = ref(false)
-const error = ref('')
-const aiReady = ref(false)
-const online = ref(true)
-const notice = ref('')
-const source = ref('local')
-
-async function loadPage(reset = false) {
-  if (loading.value) return
-  if (!reset && !hasMore.value && searched.value) return
-  const query = q.value.trim()
-  if (!query) return
-  loading.value = true
-  error.value = ''
-  try {
-    const offset = reset ? 0 : cards.value.length
-    const r = await api.search(query, PAGE_SIZE, offset, online.value)
-    if (reset) cards.value = r.cards
-    else cards.value.push(...r.cards)
-    total.value = r.total
-    hasMore.value = r.has_more
-    queried.value = query
-    source.value = r.source
-    notice.value = r.notice || ''
-    searched.value = true
-  } catch (e) {
-    error.value = (e as Error).message
-  } finally {
-    loading.value = false
-  }
-}
-
-function doSearch() {
-  cards.value = []
-  searched.value = false
-  hasMore.value = true
-  loadPage(true)
-}
+import {
+  aiReady,
+  cards,
+  error,
+  folders,
+  hasMore,
+  initSearchMeta,
+  loadPage,
+  loading,
+  newSearch,
+  notice,
+  online,
+  q,
+  scrollY,
+  searched,
+  source,
+  total,
+  updateCard,
+} from '../stores/search'
 
 function onScroll() {
+  scrollY.value = window.scrollY
   if (!searched.value || loading.value || !hasMore.value) return
   if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 500) {
     loadPage(false)
   }
 }
 
-function updateCard(card: Card) {
-  const i = cards.value.findIndex((x) => x.id === card.id)
-  if (i >= 0) cards.value[i] = card
-}
-
 onMounted(async () => {
   window.addEventListener('scroll', onScroll, { passive: true })
-  const [st, fl] = await Promise.all([api.status(), api.folders()])
-  aiReady.value = st.ai_ready
-  folders.value = fl.folders
+  await initSearchMeta()
+  // 从其它页面切回：恢复之前的结果与滚动位置，不重新搜索
+  await nextTick()
+  if (searched.value) window.scrollTo({ top: scrollY.value })
 })
 
 onUnmounted(() => {
+  scrollY.value = window.scrollY
   window.removeEventListener('scroll', onScroll)
 })
 </script>
@@ -78,7 +46,7 @@ onUnmounted(() => {
 <template>
   <div class="page">
     <h1 class="page-title">搜索</h1>
-    <form class="search-bar" @submit.prevent="doSearch">
+    <form class="search-bar" @submit.prevent="newSearch">
       <input
         v-model="q"
         type="search"
@@ -90,7 +58,7 @@ onUnmounted(() => {
       </button>
     </form>
     <label class="online-toggle">
-      <input v-model="online" type="checkbox" @change="doSearch" />
+      <input v-model="online" type="checkbox" @change="newSearch" />
       在线搜索 arXiv + 顶会顶刊（ICLR / NeurIPS / ICML / ACL …）；关闭则只搜个人库
     </label>
     <p v-if="notice" class="mono notice">{{ notice }}</p>
@@ -141,6 +109,13 @@ onUnmounted(() => {
 .summary {
   margin: 0 0 16px;
 }
+.empty {
+  margin-top: 24px;
+}
+.loading-more {
+  text-align: center;
+  padding: 20px 0 40px;
+}
 .online-toggle {
   display: flex;
   align-items: center;
@@ -155,13 +130,6 @@ onUnmounted(() => {
 }
 .notice {
   color: var(--warn);
-}
-.empty {
-  margin-top: 24px;
-}
-.loading-more {
-  text-align: center;
-  padding: 20px 0 40px;
 }
 .error {
   color: var(--err);

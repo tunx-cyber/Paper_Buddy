@@ -44,6 +44,7 @@ async function loadDoc() {
   rendering.clear()
   destroyDoc()
   await nextTick()
+  if (!pagesHost.value) await nextTick()
   try {
     pdfDoc = await pdfjsLib.getDocument({ url: pdfUrl() }).promise
     numPages.value = pdfDoc.numPages
@@ -54,7 +55,8 @@ async function loadDoc() {
     buildPlaceholders()
     observePages()
   } catch (e) {
-    error.value = `PDF 加载失败：${(e as Error).message}`
+    const msg = (e as Error)?.message || String(e)
+    error.value = `PDF 加载失败：${msg}（可尝试「新标签打开」）`
   } finally {
     loading.value = false
   }
@@ -207,20 +209,26 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+function start() {
+  if (!readerPaper.value) return
+  document.body.style.overflow = 'hidden'
+  loadDoc()
+}
+
+// 组件在打开时才创建（v-if），因此挂载时直接加载；
+// 阅读器已打开时切换到另一篇论文则重新加载
 watch(
   () => readerPaper.value?.id,
-  (id) => {
-    if (id) {
-      document.body.style.overflow = 'hidden'
-      loadDoc()
-    } else {
-      document.body.style.overflow = ''
-      destroyDoc()
-    }
+  (id, prev) => {
+    if (id && prev && id !== prev) start()
   },
 )
 
-onMounted(() => window.addEventListener('keydown', onKey))
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  start()
+})
+
 onUnmounted(() => {
   window.removeEventListener('keydown', onKey)
   document.body.style.overflow = ''
