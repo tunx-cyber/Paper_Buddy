@@ -86,13 +86,16 @@ web/src/
 │   ├── http.ts                      # request / post / streamSSE 封装
 │   └── index.ts                     # 业务 API 定义（按域分组）
 ├── lib/markdown.ts                  # Markdown + KaTeX 公式渲染
-├── stores/feed.ts                   # 推送流模块级状态（切页保留列表与滚动位置）
+├── stores/
+│   ├── feed.ts                      # 推送流模块级状态（切页保留列表与滚动位置）
+│   └── reader.ts                    # 内置 PDF 阅读器状态（openPdf / closeReader）
 ├── composables/useAiAnalysis.ts     # 流式 AI 状态管理（节流、中断、缓存标记）
 ├── components/
 │   ├── AppHeader.vue                # 顶栏：导航、论数量、同步按钮
 │   ├── PaperCard.vue                # 论文卡片（布局 + 交互）
 │   ├── AiPanel.vue                  # AI 输出面板（加载/流式 Markdown/免责声明）
-│   └── FolderMenu.vue               # 文件夹多选菜单
+│   ├── FolderMenu.vue               # 文件夹多选菜单
+│   └── PdfReader.vue                # 内置 PDF 阅读器（pdf.js，懒加载组件）
 └── views/
     ├── FeedView.vue                 # 一屏一篇无限下滑 + 刷新
     ├── SearchView.vue               # 在线/本地搜索 + 分页

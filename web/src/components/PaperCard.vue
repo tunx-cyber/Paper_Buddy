@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { api, paperPayload, type Card, type Folder } from '../api'
 import { renderMarkdown } from '../lib/markdown'
 import { useAiAnalysis } from '../composables/useAiAnalysis'
+import { openPdf } from '../stores/reader'
 import AiPanel from './AiPanel.vue'
 import FolderMenu from './FolderMenu.vue'
 
@@ -182,8 +183,8 @@ async function copyLink() {
         />
       </div>
       <button class="btn" @click="showNote = !showNote">笔记</button>
-      <a class="btn" :href="c.url" target="_blank" rel="noreferrer">arXiv</a>
-      <a class="btn" :href="c.pdf_url" target="_blank" rel="noreferrer">PDF</a>
+      <a class="btn" :href="c.url" target="_blank" rel="noreferrer">原文</a>
+      <button class="btn" @click="openPdf(c)">PDF 阅读</button>
     </div>
 
     <div v-if="showNote" class="note-box">

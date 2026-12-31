@@ -12,6 +12,7 @@ from ..repositories import papers as papers_repo
 from ..schemas import NoteIn
 from ..services import figures
 from ..services import library as library_service
+from ..services import pdf as pdf_service
 from ..services import sources
 from ..services.serializers import orm_to_data, paper_card
 from .deps import paper_or_404
@@ -39,6 +40,20 @@ def paper_figure(pid: str, db: Session = Depends(get_db)):
     if not path:
         raise HTTPException(404, "figure not available")
     return FileResponse(path, headers={"Cache-Control": "max-age=86400"})
+
+
+@router.get("/pdf/{pid:path}")
+def paper_pdf(pid: str, db: Session = Depends(get_db)):
+    """返回论文 PDF 文件（不存在则下载缓存），供内置 PDF 阅读器使用。"""
+    stored = papers_repo.get(db, pid)
+    target = orm_to_data(stored) if stored else sources.recent_paper(pid)
+    if target is None:
+        raise HTTPException(404, "pdf not available")
+    try:
+        path = pdf_service.download_pdf(target)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"下载 PDF 失败: {e}") from e
+    return FileResponse(path, media_type="application/pdf", headers={"Cache-Control": "max-age=86400"})
 
 
 @router.post("/papers/{pid:path}/note")

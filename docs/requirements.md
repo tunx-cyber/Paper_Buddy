@@ -81,7 +81,9 @@
   - 元信息：作者（截断）、发布日期、分类/来源、arXiv 链接
   - **推荐理由**（如：你常看的 cs.CL / 最新 / 随机探索）
   - 状态标记：已喜欢 / 已收藏
-- 卡片操作：喜欢 / 收藏 / 不感兴趣 / 加入文件夹 / 笔记 / 复制链接 / 打开 arXiv / 打开 PDF / AI 解读 / 实验可靠性。
+- 卡片操作：喜欢 / 收藏 / 不感兴趣 / 加入文件夹 / 笔记 / 复制链接 / 打开原文 / **内置 PDF 阅读** / AI 解读 / 实验可靠性。
+- **内置 PDF 阅读器**（`PdfReader.vue`，pdf.js）：全屏浮层，连续滚动懒加载渲染，支持翻页、缩放（+/-/0/Esc 快捷键）、
+  页码指示、新标签打开；PDF 由后端 `/api/pdf/{id}` 代理并缓存到本地，不跳转浏览器。
 - 快捷键盘操作（`j/k` 或 `↑/↓` 翻页，`l` 喜欢，`s` 收藏，`h` 隐藏，`r` 刷新）。
 - **已展示过的论文默认不再重复出现在推送流**（「重置已看」可恢复）。
 - 推送候选来自在线源缓存池（arXiv 最新 + 各顶会顶刊近期论文）；池子耗尽时自动请求下一页。
@@ -187,6 +189,7 @@ POST /api/events                   # 行为事件：like/unlike/save/unsave/hide
 POST /api/seen/reset               # 重置已看记录
 GET  /api/papers/{id}              # 本地库论文详情（含已缓存 AI 结果）
 GET  /api/figure/{id}              # 论文配图（在线卡片也可按需生成并缓存）
+GET  /api/pdf/{id}                 # 论文 PDF（本地缓存，不存在则下载），供内置 PDF 阅读器使用
 POST /api/papers/{id}/note         # 设置笔记（附带 paper 数据可自动落库）
 GET  /api/search?q=&limit=&offset=&online=true|false   # 在线搜索 / 个人库搜索，limit 上限 20
 POST /api/ai/translate             # {paper_id, paper?, text?, lang}
