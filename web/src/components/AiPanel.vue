@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AiKind } from '../composables/useAiAnalysis'
+import type { AiKind } from '../stores/paperState'
 
 defineProps<{
   tab: AiKind

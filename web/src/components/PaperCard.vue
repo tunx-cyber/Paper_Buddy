@@ -2,7 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import { api, paperPayload, type Card, type Folder } from '../api'
 import { renderMarkdown } from '../lib/markdown'
-import { useAiAnalysis } from '../composables/useAiAnalysis'
+import {
+  getAiState,
+  getTranslateError,
+  getTranslation,
+  isTranslating,
+  toggleAnalyze,
+  translateAbstract,
+} from '../stores/paperState'
 import { openPdf } from '../stores/reader'
 import AiPanel from './AiPanel.vue'
 import FolderMenu from './FolderMenu.vue'
@@ -21,19 +28,20 @@ watch(
   (v) => (c.value = { ...v }),
 )
 
-const showZh = ref(Boolean(c.value.abstract_zh))
-const translateLoading = ref(false)
+const showZh = ref(false)
 const actionError = ref('')
 const showNote = ref(false)
 const noteDraft = ref(c.value.note || '')
 const showFolders = ref(false)
 const figFailed = ref(false)
 
-const ai = useAiAnalysis(
-  () => c.value,
-  (card) => emit('changed', card),
+// AI / 翻译状态来自模块级 store：切换页面不会中断流式生成
+const ai = computed(() => getAiState(c.value.id))
+const zhText = computed(() => getTranslation(c.value.id) || c.value.abstract_zh || '')
+const translatingNow = computed(() => isTranslating(c.value.id))
+const error = computed(
+  () => actionError.value || getTranslateError(c.value.id) || ai.value?.error || '',
 )
-const error = computed(() => actionError.value || ai.error.value)
 
 const date = computed(() => new Date(c.value.published_at).toLocaleDateString('zh-CN'))
 const authors = computed(() => {
@@ -41,9 +49,9 @@ const authors = computed(() => {
   return a.length > 4 ? a.slice(0, 4).join(', ') + ' 等' : a.join(', ')
 })
 const aiHtml = computed(() => {
-  const tab = ai.tab.value
+  const tab = ai.value?.tab
   if (!tab) return ''
-  const text = ai.results.value[tab]
+  const text = ai.value?.results[tab]
   return text ? renderMarkdown(text) : ''
 })
 
@@ -69,22 +77,12 @@ async function toggle(kind: 'like' | 'save' | 'hide') {
 }
 
 async function translate() {
-  if (c.value.abstract_zh) {
+  if (zhText.value) {
     showZh.value = !showZh.value
     return
   }
-  translateLoading.value = true
-  actionError.value = ''
-  try {
-    const r = await api.translate(c.value.id, undefined, paperPayload(c.value))
-    c.value.abstract_zh = r.text
-    showZh.value = true
-    emit('changed', { ...c.value })
-  } catch (e) {
-    actionError.value = (e as Error).message
-  } finally {
-    translateLoading.value = false
-  }
+  await translateAbstract(c.value)
+  if (zhText.value) showZh.value = true
 }
 
 async function saveNote() {
@@ -147,9 +145,9 @@ async function copyLink() {
     <p class="meta mono">{{ authors }} · {{ c.id }}</p>
 
     <div class="abstract">
-      <p v-if="showZh && c.abstract_zh">{{ c.abstract_zh }}</p>
+      <p v-if="showZh && zhText">{{ zhText }}</p>
       <p v-else>{{ c.abstract_clean }}</p>
-      <button v-if="c.abstract_zh" class="link-btn mono" @click="showZh = !showZh">
+      <button v-if="zhText" class="link-btn mono" @click="showZh = !showZh">
         {{ showZh ? '显示原文' : '显示中文' }}
       </button>
     </div>
@@ -167,8 +165,16 @@ async function copyLink() {
         {{ c.saved ? '★ 已收藏' : '☆ 收藏' }}
       </button>
       <button class="btn" :class="{ active: c.hidden }" @click="toggle('hide')">不感兴趣</button>
-      <button class="btn" :disabled="translateLoading" @click="translate">
-        {{ translateLoading ? '翻译中…' : showZh ? '原文' : '翻译摘要' }}
+      <button class="btn" :disabled="translatingNow" @click="translate">
+        {{
+          translatingNow
+            ? '翻译中…'
+            : zhText
+              ? showZh
+                ? '显示原文'
+                : '显示中文'
+              : '翻译摘要'
+        }}
       </button>
       <span class="spacer" />
       <div class="folder-wrap">
@@ -196,25 +202,29 @@ async function copyLink() {
     </div>
 
     <div v-if="aiReady" class="ai-row">
-      <button class="btn" :class="{ active: ai.tab.value === 'glance' }" @click="ai.analyze('glance')">
+      <button
+        class="btn"
+        :class="{ active: ai?.tab === 'glance' }"
+        @click="toggleAnalyze(c, 'glance')"
+      >
         &gt; AI 解读
       </button>
       <button
         class="btn"
-        :class="{ active: ai.tab.value === 'credibility' }"
-        @click="ai.analyze('credibility')"
+        :class="{ active: ai?.tab === 'credibility' }"
+        @click="toggleAnalyze(c, 'credibility')"
       >
         &gt; 实验可靠性
       </button>
     </div>
 
     <AiPanel
-      v-if="ai.tab.value"
-      :tab="ai.tab.value"
-      :loading="ai.loading.value === ai.tab.value"
-      :status="ai.status.value"
+      v-if="ai?.tab"
+      :tab="ai.tab"
+      :loading="ai.loading === ai.tab"
+      :status="ai.status"
       :html="aiHtml"
-      :streaming="ai.loading.value === null"
+      :streaming="ai.streaming"
     />
 
     <p v-if="error" class="error">{{ error }}</p>

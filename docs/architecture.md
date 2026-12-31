@@ -88,8 +88,9 @@ web/src/
 ├── lib/markdown.ts                  # Markdown + KaTeX 公式渲染
 ├── stores/
 │   ├── feed.ts                      # 推送流模块级状态（切页保留列表与滚动位置）
+│   ├── search.ts                    # 搜索页模块级状态（切页保留结果与滚动位置）
+│   ├── paperState.ts                # 论文级 AI 流式状态 + 翻译状态（切页不中断）
 │   └── reader.ts                    # 内置 PDF 阅读器状态（openPdf / closeReader）
-├── composables/useAiAnalysis.ts     # 流式 AI 状态管理（节流、中断、缓存标记）
 ├── components/
 │   ├── AppHeader.vue                # 顶栏：导航、论数量、同步按钮
 │   ├── PaperCard.vue                # 论文卡片（布局 + 交互）
