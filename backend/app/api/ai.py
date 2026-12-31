@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import json
+import queue
+import threading
 from typing import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -81,7 +83,27 @@ def ai_analyze_stream(body: AnalyzeIn, db: Session = Depends(get_db)):
     paper = _ensure(db, body.paper_id, body.paper)
 
     def gen() -> Iterator[str]:
-        for event in analyze_service.stream_analyze(paper.id, body.kind):
+        # 生成放后台线程：等待首个 token / 解析 PDF 期间定时发 SSE 注释保活
+        q: queue.Queue = queue.Queue()
+
+        def worker() -> None:
+            try:
+                for event in analyze_service.stream_analyze(paper.id, body.kind):
+                    q.put(event)
+            except Exception as e:  # noqa: BLE001
+                q.put({"type": "error", "text": f"分析失败: {e}"})
+            finally:
+                q.put(None)
+
+        threading.Thread(target=worker, daemon=True, name="ai-stream").start()
+        while True:
+            try:
+                event = q.get(timeout=3)
+            except queue.Empty:
+                yield ": keepalive\n\n"
+                continue
+            if event is None:
+                break
             yield _sse(event)
 
     return StreamingResponse(

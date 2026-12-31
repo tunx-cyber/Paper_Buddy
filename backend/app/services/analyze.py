@@ -117,9 +117,18 @@ def stream_analyze(paper_id: str, kind: str) -> Iterator[dict]:
             return
         yield {"type": "status", "text": hint}
         parts: list[str] = []
-        for delta in llm.chat_stream(messages, model=model, temperature=0.2, max_tokens=4096):
-            parts.append(delta)
-            yield {"type": "delta", "text": delta}
+        max_tokens = 8000 if kind == "credibility" else 4096
+        thinking_chars = 0
+        for etype, text in llm.chat_stream_events(
+            messages, model=model, temperature=0.2, max_tokens=max_tokens
+        ):
+            if etype == "reasoning":
+                thinking_chars += len(text)
+                if thinking_chars % 400 < len(text):  # 稀疏上报思考进度
+                    yield {"type": "status", "text": f"模型思考中…（已输出 {thinking_chars} 字）"}
+                continue
+            parts.append(text)
+            yield {"type": "delta", "text": text}
         result = "".join(parts).strip()
         if result:
             cache_repo.save_analysis(db, paper_id, kind, result, model)
