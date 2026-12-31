@@ -175,6 +175,7 @@
 - `translations`：paper_id、field、target_lang、text、model、created_at
 - `analyses`：paper_id、kind（glance / credibility）、result、model、created_at
 - `papers_fts`：FTS5（只索引本地库中的论文）
+- `app_settings`：key / value(JSON) —— 界面设置（AI 配置、论文源等）
 
 本地磁盘缓存：`data/figs/`（配图）、`data/pdfs/`（PDF）。
 

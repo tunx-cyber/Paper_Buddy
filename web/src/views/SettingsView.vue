@@ -146,7 +146,9 @@ onMounted(async () => {
 <template>
   <div class="page">
     <h1 class="page-title">设置</h1>
-    <p class="mono hint">所有设置都会保存到本机 .env，重启后仍生效（无需手动改文件）。</p>
+    <p class="mono hint">
+      所有设置保存在本地数据库（随数据目录一起迁移），重启后仍生效；仅「数据目录」保存在 .env 中作为引导配置。
+    </p>
 
     <!-- AI 配置 -->
     <section class="panel">
@@ -216,7 +218,9 @@ onMounted(async () => {
     <!-- 数据目录 -->
     <section class="panel">
       <h2 class="section-title">数据目录</h2>
-      <p class="mono hint-sm">保存本地库（SQLite）、配图与 PDF 缓存的位置。修改后需重启应用生效。</p>
+      <p class="mono hint-sm">
+        保存本地库（SQLite，含所有设置）、配图与 PDF 缓存的位置。修改后需重启应用生效。
+      </p>
       <div class="row">
         <span class="label">当前目录</span>
         <span class="mono">{{ dataDir || '—' }}</span>

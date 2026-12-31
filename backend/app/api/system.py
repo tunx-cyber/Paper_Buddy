@@ -33,8 +33,9 @@ def status(db: Session = Depends(get_db)):
 
 
 @router.put("/settings/llm")
-def update_llm(body: LlmSettingsIn):
+def update_llm(body: LlmSettingsIn, db: Session = Depends(get_db)):
     return appconfig.update_llm_settings(
+        db,
         api_key=body.api_key,
         base_url=body.base_url,
         model=body.model,
@@ -43,8 +44,9 @@ def update_llm(body: LlmSettingsIn):
 
 
 @router.put("/settings/sources")
-def update_sources(body: SourceSettingsIn):
+def update_sources(body: SourceSettingsIn, db: Session = Depends(get_db)):
     return appconfig.update_source_settings(
+        db,
         arxiv_categories=body.arxiv_categories,
         venues=body.venues,
         feed_window_days=body.feed_window_days,
@@ -63,7 +65,7 @@ def update_data_dir(body: DataDirIn):
 
 
 @router.post("/system/clear-cache")
-def clear_cache(body: ClearCacheIn):
+def clear_cache(body: ClearCacheIn, db: Session = Depends(get_db)):
     if body.what not in ("all", "figures", "pdfs"):
         raise HTTPException(400, "what 必须为 all / figures / pdfs")
     return appconfig.clear_caches(body.what)

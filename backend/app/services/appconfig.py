@@ -1,16 +1,64 @@
-"""应用级配置读写：界面中修改的设置立即生效（能热更新的）并持久化到用户目录的 .env。"""
+"""应用设置的读写：持久化到数据库 app_settings 表，并即时应用到运行中的配置对象。
+
+- AI 配置、论文源等设置保存在 SQLite（app_settings 表），启动时加载覆盖 .env / 默认值；
+  因此迁移数据目录会连同设置一起带走。
+- 数据目录（DATA_DIR）本身是数据库位置的引导配置，仍保存在 .env 中。
+"""
 from __future__ import annotations
 
 import re
 import shutil
 from pathlib import Path
 
+from sqlalchemy.orm import Session
+
 from ..config import ROOT, settings
+from ..repositories import settings as settings_repo
 
 ENV_PATH = ROOT / ".env"
 
+# 数据库设置键 -> settings 属性
+_KEY_TO_ATTR = {
+    "LLM_API_KEY": "llm_api_key",
+    "LLM_BASE_URL": "llm_base_url",
+    "LLM_MODEL": "llm_model",
+    "LLM_MODEL_REASONING": "llm_model_reasoning",
+    "ARXIV_CATEGORIES": "arxiv_categories",
+    "VENUES": "venues",
+    "FEED_WINDOW_DAYS": "feed_window_days",
+    "SOURCE_CACHE_MINUTES": "source_cache_minutes",
+    "AI_ENABLED": "ai_enabled",
+}
+
+
+def apply_settings(values: dict[str, object]) -> None:
+    """把数据库中的设置值应用到运行中的 settings 对象。"""
+    for key, value in values.items():
+        attr = _KEY_TO_ATTR.get(key)
+        if not attr or value is None:
+            continue
+        current = getattr(settings, attr)
+        try:
+            if isinstance(current, bool):
+                converted: object = bool(value) if isinstance(value, bool) else str(value).lower() in ("1", "true", "yes", "on")
+            elif isinstance(current, int):
+                converted = int(value)
+            elif isinstance(current, list):
+                converted = value if isinstance(value, list) else [x.strip() for x in str(value).split(",") if x.strip()]
+            else:
+                converted = str(value)
+        except (TypeError, ValueError):
+            continue
+        setattr(settings, attr, converted)
+
+
+def load_from_db(db: Session) -> None:
+    """启动时加载数据库设置（覆盖 .env 中的同名项）。"""
+    apply_settings(settings_repo.get_all(db))
+
 
 def _write_env(updates: dict[str, str]) -> None:
+    """仅用于引导配置（DATA_DIR 等必须在读取数据库之前生效的项）。"""
     lines = ENV_PATH.read_text(encoding="utf-8").splitlines() if ENV_PATH.exists() else []
     pending = dict(updates)
     out: list[str] = []
@@ -27,60 +75,53 @@ def _write_env(updates: dict[str, str]) -> None:
 
 
 def update_llm_settings(
+    db: Session,
     api_key: str | None = None,
     base_url: str | None = None,
     model: str | None = None,
     reasoning_model: str | None = None,
 ) -> dict:
-    """更新 LLM 配置：立即生效（当前进程）+ 写入 .env（下次启动仍生效）。"""
-    updates: dict[str, str] = {}
+    """更新 LLM 配置：写入数据库 + 立即生效。"""
+    updates: dict[str, object] = {}
     if api_key is not None and api_key.strip():
-        settings.llm_api_key = api_key.strip()
-        updates["LLM_API_KEY"] = settings.llm_api_key
+        updates["LLM_API_KEY"] = api_key.strip()
     if base_url is not None and base_url.strip():
-        settings.llm_base_url = base_url.strip()
-        updates["LLM_BASE_URL"] = settings.llm_base_url
+        updates["LLM_BASE_URL"] = base_url.strip()
     if model is not None and model.strip():
-        settings.llm_model = model.strip()
-        updates["LLM_MODEL"] = settings.llm_model
+        updates["LLM_MODEL"] = model.strip()
     if reasoning_model is not None and reasoning_model.strip():
-        settings.llm_model_reasoning = reasoning_model.strip()
-        updates["LLM_MODEL_REASONING"] = settings.llm_model_reasoning
+        updates["LLM_MODEL_REASONING"] = reasoning_model.strip()
     if updates:
-        _write_env(updates)
-        # 重置缓存客户端，让新配置立即生效
+        settings_repo.set_many(db, updates)
+        apply_settings(updates)
         from . import llm
 
-        llm.close_client()
+        llm.close_client()  # 重置缓存客户端，让新配置立即生效
     return {"updated": list(updates.keys()), "ai_ready": settings.ai_ready}
 
 
 def update_source_settings(
+    db: Session,
     arxiv_categories: str | None = None,
     venues: str | None = None,
     feed_window_days: int | None = None,
     source_cache_minutes: int | None = None,
 ) -> dict:
-    """更新在线论文源配置（立即生效并写入 .env，同时清空在线源缓存）。"""
-    updates: dict[str, str] = {}
+    """更新在线论文源配置：写入数据库 + 立即生效 + 清空在线源缓存。"""
+    updates: dict[str, object] = {}
     if arxiv_categories is not None:
-        cats = ",".join(c.strip() for c in arxiv_categories.split(",") if c.strip())
-        settings.arxiv_categories = cats
-        updates["ARXIV_CATEGORIES"] = cats
+        updates["ARXIV_CATEGORIES"] = ",".join(
+            c.strip() for c in arxiv_categories.split(",") if c.strip()
+        )
     if venues is not None:
-        vs = ",".join(v.strip().lower() for v in venues.split(",") if v.strip())
-        settings.venues = vs
-        updates["VENUES"] = vs
+        updates["VENUES"] = ",".join(v.strip().lower() for v in venues.split(",") if v.strip())
     if feed_window_days is not None:
-        days = max(1, min(365, int(feed_window_days)))
-        settings.feed_window_days = days
-        updates["FEED_WINDOW_DAYS"] = str(days)
+        updates["FEED_WINDOW_DAYS"] = max(1, min(365, int(feed_window_days)))
     if source_cache_minutes is not None:
-        minutes = max(1, min(24 * 60, int(source_cache_minutes)))
-        settings.source_cache_minutes = minutes
-        updates["SOURCE_CACHE_MINUTES"] = str(minutes)
+        updates["SOURCE_CACHE_MINUTES"] = max(1, min(24 * 60, int(source_cache_minutes)))
     if updates:
-        _write_env(updates)
+        settings_repo.set_many(db, updates)
+        apply_settings(updates)
         from . import sources
 
         sources.clear_cache()
@@ -94,7 +135,7 @@ def update_source_settings(
 
 
 def update_data_dir(path: str, migrate: bool = True) -> dict:
-    """修改数据目录：可把现有 data/ 迁移过去。需要重启应用后生效。"""
+    """修改数据目录（数据库位置的引导配置，写入 .env）：可把现有 data/ 迁移过去，重启后生效。"""
     raw = (path or "").strip()
     if not raw:
         raise ValueError("数据目录不能为空")
@@ -105,10 +146,8 @@ def update_data_dir(path: str, migrate: bool = True) -> dict:
     current = settings.data_path.resolve()
     if target == current:
         return {"changed": False, "data_dir": str(current), "requires_restart": False}
-    if target.exists() and any(target.iterdir()) and target != current:
-        # 目标非空：只在未包含同名数据库时允许迁移/继续
-        if (target / "paperbuddy.db").exists() and not migrate:
-            raise ValueError("目标目录已存在 paperbuddy.db，请换一个空目录或开启迁移")
+    if target.exists() and any(target.iterdir()) and (target / "paperbuddy.db").exists() and not migrate:
+        raise ValueError("目标目录已存在 paperbuddy.db，请换一个空目录或开启迁移")
     try:
         target.mkdir(parents=True, exist_ok=True)
     except OSError as e:
@@ -133,14 +172,12 @@ def clear_caches(what: str = "all") -> dict:
     """清理本地缓存（配图 / PDF）；不删除数据库与已保存论文。"""
     removed = {"figures": 0, "pdfs": 0}
     if what in ("all", "figures"):
-        d = settings.fig_dir
-        for f in d.iterdir():
+        for f in settings.fig_dir.iterdir():
             if f.is_file():
                 f.unlink(missing_ok=True)
                 removed["figures"] += 1
     if what in ("all", "pdfs"):
-        d = settings.pdf_dir
-        for f in d.iterdir():
+        for f in settings.pdf_dir.iterdir():
             if f.is_file():
                 f.unlink(missing_ok=True)
                 removed["pdfs"] += 1

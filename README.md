@@ -100,7 +100,7 @@ uv run python ../desktop/paperbuddy_desktop.py
 | `FEED_WINDOW_DAYS` | arXiv 推送候选的时间窗口（天） |
 | `SOURCE_CACHE_MINUTES` | 在线源结果内存缓存时长 |
 | `OPENALEX_API_KEY` | 可选，提高 OpenAlex 配额 |
-| `LLM_BASE_URL` / `LLM_API_KEY` | OpenAI 兼容接口地址与密钥 |
+| `LLM_BASE_URL` / `LLM_API_KEY` | OpenAI 兼容接口地址与密钥（也可在应用「设置」页填写，设置保存在数据库，优先于 .env） |
 | `LLM_MODEL` / `LLM_MODEL_REASONING` | 默认模型 / 深度分析模型 |
 | `AI_ENABLED` | 是否启用 AI 功能 |
 

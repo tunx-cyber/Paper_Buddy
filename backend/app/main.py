@@ -48,6 +48,17 @@ def _startup_tasks() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    # 数据库中的设置覆盖 .env / 默认值（数据目录仍由 .env 引导）
+    try:
+        from .services import appconfig
+
+        db = SessionLocal()
+        try:
+            appconfig.load_from_db(db)
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001
+        log.exception("load settings from db failed")
     threading.Thread(target=_startup_tasks, daemon=True, name="startup").start()
     yield
     try:
