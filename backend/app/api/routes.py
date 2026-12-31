@@ -1,6 +1,8 @@
 """HTTP API。"""
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 import json
 from typing import Iterator
@@ -19,6 +21,7 @@ from ..services import export as export_svc
 from ..services import figures, llm, recommend, translate
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("paperbuddy.api")
 
 
 def _paper_or_404(db: Session, pid: str) -> Paper:
@@ -146,12 +149,40 @@ def _fts_query(q: str) -> str:
 
 
 @router.get("/search")
-def search(q: str, limit: int = 20, offset: int = 0, db: Session = Depends(get_db)):
+def search(
+    q: str, limit: int = 20, offset: int = 0, online: bool = False,
+    db: Session = Depends(get_db),
+):
     q = (q or "").strip()
     if not q:
-        return {"cards": [], "total": 0, "has_more": False}
+        return {"cards": [], "total": 0, "has_more": False, "source": "none"}
     limit = max(1, min(20, limit))
     offset = max(0, offset)
+
+    if online:
+        try:
+            entries, total = arxiv.search(q, offset, limit)
+            papers = arxiv.save_entries(db, entries)
+            cards = [recommend.card(db, p) for p in papers]
+            has_more = bool(cards) and offset + len(cards) < min(total, 2000)
+            return {
+                "cards": cards,
+                "total": min(total, 2000),
+                "has_more": has_more,
+                "source": "arxiv",
+            }
+        except Exception as e:  # noqa: BLE001
+            log.warning("online arxiv search failed: %s", e)
+            # 失败时退回本地搜索
+            res = _local_search(db, q, limit, offset)
+            res["source"] = "local"
+            res["notice"] = f"arXiv 在线搜索失败（{e}），已显示本地结果"
+            return res
+
+    return _local_search(db, q, limit, offset)
+
+
+def _local_search(db: Session, q: str, limit: int, offset: int) -> dict:
     try:
         total = db.execute(
             text("SELECT count(*) FROM papers_fts WHERE papers_fts MATCH :q"),
@@ -175,7 +206,12 @@ def search(q: str, limit: int = 20, offset: int = 0, db: Session = Depends(get_d
         )
     papers = [db.get(Paper, i) for i in ids]
     cards = [recommend.card(db, p) for p in papers if p]
-    return {"cards": cards, "total": total, "has_more": offset + len(cards) < total}
+    return {
+        "cards": cards,
+        "total": total,
+        "has_more": offset + len(cards) < total,
+        "source": "local",
+    }
 
 
 # ---------------------------------------------------------------- AI

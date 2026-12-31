@@ -139,9 +139,9 @@ export const api = {
   status: () => request<Status>('/api/status'),
   sync: () => post('/api/sync'),
   feed: (n = 6) => request<{ cards: Card[]; message: string }>(`/api/feed?n=${n}`),
-  search: (q: string, limit = 20, offset = 0) =>
-    request<{ cards: Card[]; total: number; has_more: boolean }>(
-      `/api/search?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`,
+  search: (q: string, limit = 20, offset = 0, online = false) =>
+    request<{ cards: Card[]; total: number; has_more: boolean; source: string; notice?: string }>(
+      `/api/search?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}&online=${online}`,
     ),
   library: (kind: string) =>
     request<{ cards: Card[] }>(`/api/library?kind=${encodeURIComponent(kind)}`),

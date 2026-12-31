@@ -15,6 +15,9 @@ const searched = ref(false)
 const loading = ref(false)
 const error = ref('')
 const aiReady = ref(false)
+const online = ref(true)
+const notice = ref('')
+const source = ref('local')
 
 async function loadPage(reset = false) {
   if (loading.value) return
@@ -25,12 +28,14 @@ async function loadPage(reset = false) {
   error.value = ''
   try {
     const offset = reset ? 0 : cards.value.length
-    const r = await api.search(query, PAGE_SIZE, offset)
+    const r = await api.search(query, PAGE_SIZE, offset, online.value)
     if (reset) cards.value = r.cards
     else cards.value.push(...r.cards)
     total.value = r.total
     hasMore.value = r.has_more
     queried.value = query
+    source.value = r.source
+    notice.value = r.notice || ''
     searched.value = true
   } catch (e) {
     error.value = (e as Error).message
@@ -77,17 +82,23 @@ onUnmounted(() => {
       <input
         v-model="q"
         type="search"
-        placeholder="搜索标题、摘要、作者（FTS5 全文检索）…"
+        placeholder="搜索标题、摘要、作者…"
         autofocus
       />
       <button class="btn primary" type="submit" :disabled="loading">
         {{ loading && !cards.length ? '搜索中…' : '搜索' }}
       </button>
     </form>
+    <label class="online-toggle">
+      <input v-model="online" type="checkbox" @change="doSearch" />
+      在线搜索 arXiv（按相关性，同时存入本地库；关闭则只搜本地已抓取的论文）
+    </label>
+    <p v-if="notice" class="mono notice">{{ notice }}</p>
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="searched && !loading && !cards.length" class="mono empty">没有找到相关论文</p>
     <p v-if="searched && cards.length" class="mono summary">
-      共 {{ total }} 篇，已加载 {{ cards.length }} 篇
+      {{ source === 'arxiv' ? 'arXiv 在线搜索' : '本地搜索' }} · 共 {{ total }} 篇，已加载
+      {{ cards.length }} 篇
     </p>
     <PaperCard
       v-for="c in cards"
@@ -129,6 +140,21 @@ onUnmounted(() => {
 }
 .summary {
   margin: 0 0 16px;
+}
+.online-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-3);
+  margin-bottom: 14px;
+  cursor: pointer;
+}
+.online-toggle input {
+  accent-color: var(--accent);
+}
+.notice {
+  color: var(--warn);
 }
 .empty {
   margin-top: 24px;

@@ -195,3 +195,59 @@ def rebuild_fts(db: Session) -> None:
             {"pid": p.id, "t": p.title, "a": p.abstract_clean, "au": ", ".join(p.authors or [])},
         )
     db.commit()
+
+
+# ---------------------------------------------------------------- 在线搜索
+def build_search_query(q: str) -> str:
+    """把用户输入转成 arXiv API 的 search_query（词之间 AND，支持引号短语）。"""
+    terms = [t for t in re.findall(r'"[^"]+"|\S+', q or "") if t.strip()]
+    parts: list[str] = []
+    for raw in terms[:8]:
+        t = raw.strip('"').strip()
+        if not t:
+            continue
+        t = t.replace('"', "")
+        parts.append(f'all:"{t}"' if " " in t else f"all:{t}")
+    return " AND ".join(parts) if parts else f"all:{re.sub(r'[^\w]+', ' ', q).strip()}"
+
+
+def search(q: str, start: int = 0, max_results: int = 20) -> tuple[list[dict], int]:
+    """调用 arXiv API 按相关性搜索。返回 (entries, total_results)。"""
+    import feedparser
+    import httpx
+
+    global _last_request
+    wait = MIN_INTERVAL - (time.time() - _last_request)
+    if wait > 0:
+        time.sleep(min(wait, MIN_INTERVAL))
+    params = {
+        "search_query": build_search_query(q),
+        "start": max(0, start),
+        "max_results": max(1, min(50, max_results)),
+        "sortBy": "relevance",
+        "sortOrder": "descending",
+    }
+    with httpx.Client(timeout=60, headers={"User-Agent": "PaperBuddy/0.1 (local use)"}) as c:
+        r = c.get(API, params=params)
+        r.raise_for_status()
+    _last_request = time.time()
+    feed = feedparser.parse(r.text)
+    raw_total = feed.feed.get("opensearch_totalresults") or 0
+    try:
+        total = int(raw_total)
+    except (TypeError, ValueError):
+        total = len(feed.entries)
+    entries = [d for d in (_parse_entry(e) for e in feed.entries) if d]
+    return entries, total
+
+
+def save_entries(db: Session, entries: list[dict]) -> list[Paper]:
+    """把搜索结果写入数据库并更新 FTS 索引，返回 Paper 列表（保持原顺序）。"""
+    papers: list[Paper] = []
+    for d in entries:
+        res, p = _upsert(db, d)
+        if res in ("new", "updated"):
+            _index_paper(db, p)
+        papers.append(p)
+    db.commit()
+    return papers

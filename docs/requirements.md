@@ -89,8 +89,11 @@
   同一主分类有数量上限保证多样性。
 
 ### 4.2 搜索
-- **关键词搜索**：标题/摘要/作者，SQLite FTS5 全文索引（BM25 排序），无 FTS 时回退 LIKE。
+- **在线搜索 arXiv（默认开启）**：直接调用 arXiv 官方 API（`sortBy=relevance`，关键词间 AND，支持引号短语），
+  结果同时写入本地库与 FTS 索引；失败时自动退回本地搜索并提示。
+- **本地搜索**：标题/摘要/作者，SQLite FTS5 全文索引（BM25 排序），无 FTS 时回退 LIKE。
 - **分页**：每批**最多 20 篇**（`limit` 上限 20）；页面滑到底部自动加载下一批；显示「共 X 篇，已加载 Y 篇」与「已到底」。
+  在线搜索的 `offset` 透传给 arXiv API（total 上限 2000）。
 - **AI 辅助搜索**（第二阶段）：
   - 将自然语言查询转成结构化检索条件 + 关键词（如"最近三个月关于扩散模型做机器人控制的论文"）。
   - 可选：语义向量召回 + LLM 重排 + 一句话理由；对搜索结果做总结/对比。
@@ -182,7 +185,7 @@ POST /api/seen/reset               # 重置已看记录
 GET  /api/papers/{id}              # 论文详情（含已缓存的 AI 结果）
 GET  /api/figure/{id}              # 论文配图（按需生成并缓存）
 POST /api/papers/{id}/note         # 设置笔记
-GET  /api/search?q=&limit=&offset= # 全文搜索，limit 上限 20，返回 {cards, total, has_more}
+GET  /api/search?q=&limit=&offset=&online=true|false  # 搜索（在线 arXiv 或本地 FTS），limit 上限 20，返回 {cards, total, has_more, source}
 POST /api/ai/translate             # {paper_id | text, lang}
 POST /api/ai/analyze               # {paper_id, kind: glance|credibility}（非流式，命中缓存）
 POST /api/ai/analyze/stream        # 同上，SSE 流式：status / delta / done / error
